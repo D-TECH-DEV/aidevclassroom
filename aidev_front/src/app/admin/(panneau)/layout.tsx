@@ -33,7 +33,7 @@ export default function PanneauLayout({
               href="/admin"
               className="flex items-center gap-2 whitespace-nowrap"
             >
-              <LogoMarque theme="dark" className="h-5 w-auto xl:h-6" />
+              <LogoMarque theme="dark" className="h-4 w-auto xl:h-5" />
             </Link>
             <span
               className="hidden rounded-pill border border-fg/15 bg-bg/60 px-2.5

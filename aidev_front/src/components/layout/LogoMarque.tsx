@@ -27,7 +27,7 @@ export function LogoMarque({
           media="(prefers-color-scheme: light)"
         />
         <img
-          src="/logo/aidevclassroom-logo-dark.svg"
+          src="/logo/aidevclassroom-logo-officiel.png"
           alt="AIDevClassroom"
           className={className}
         />
@@ -38,7 +38,7 @@ export function LogoMarque({
   const src =
     theme === "light"
       ? "/logo/aidevclassroom-logo-light.svg"
-      : "/logo/aidevclassroom-logo-dark.svg";
+      : "/logo/aidevclassroom-logo-officiel.png";
 
   return <img src={src} alt="AIDevClassroom" className={className} />;
 }

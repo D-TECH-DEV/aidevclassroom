@@ -83,7 +83,7 @@ export function Navbar({
               className="inline-flex items-center"
               aria-label="AIDevClassroom, retour en haut"
             >
-              <LogoMarque theme="dark" className="h-7 w-auto" />
+              <LogoMarque theme="dark" className="h-6 w-auto" />
             </a>
 
             {/* La capsule du centre : sombre, floutée, arrondie. */}

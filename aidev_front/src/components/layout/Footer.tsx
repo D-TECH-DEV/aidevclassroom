@@ -22,7 +22,7 @@ export function Footer({ contactEmail }: { contactEmail?: string | null }) {
                    text-center text-small text-fg/50
                    lg:flex-row lg:justify-between lg:text-left"
       >
-        <LogoMarque theme="dark" className="h-6 w-auto" />
+        <LogoMarque theme="dark" className="h-5 w-auto" />
 
         <p className="flex flex-wrap items-center justify-center gap-x-2">
           <span>Formation développement web &amp; IA · Yamoussoukro (Yakro), Côte d&apos;Ivoire</span>
