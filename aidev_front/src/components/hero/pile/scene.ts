@@ -144,7 +144,7 @@ export function creerPile(
       p.plaque.position
         .copy(gauche)
         .multiplyScalar(p.sorti * 0.28);
-      p.plaque.position.y = etage(i, nombre) + (1 - pose) * 0.6 + flotte;
+      p.plaque.position.y = etage(i, nombre) - (1 - pose) * 0.6 + flotte;
       for (const m of p.materiaux) m.opacity = pose;
 
       // Le code s'écrit à la pose, puis recommence quand on l'allume.
