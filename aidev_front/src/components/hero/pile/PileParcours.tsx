@@ -8,8 +8,13 @@ import type { Pile } from "./scene";
 /**
  * Le parcours en 3D : « ton site se construit, couche par couche ».
  *
+ review/verification-modif-malik
  * Une plaque par étape, la première en haut (lecture 1 → n de haut en bas).
  * Les titres restent du vrai texte, posés à la hauteur de leur plaque.
+
+ * Une plaque par étape, la première en haut : on lit 1 → n de haut en
+ * bas. Les titres restent du vrai texte, à la hauteur de leur plaque.
+develop
  *
  * Visible à partir de `xl`, comme la liste qu'elle remplace. Three.js
  * n'est chargé qu'à cette largeur. Sans WebGL, la liste revient.
