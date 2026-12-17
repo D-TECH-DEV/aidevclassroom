@@ -25,6 +25,18 @@ import { api, ErreurApi, type Page } from "@/lib/api";
  * § Sprints) : les sessions ouvertes et celles annoncées en
  * « Bientôt ». Ni brouillons, ni sessions terminées.
  */
+export type OffreSprintApi = {
+  id: number;
+  code: string;
+  label: string;
+  description?: string | null;
+  seatsCount: number;
+  priceXof: number;
+  minimumPaymentXof: number;
+  isActive: boolean;
+  sortOrder: number;
+};
+
 export type Sprint = {
   id: number;
   name: string;
@@ -34,6 +46,7 @@ export type Sprint = {
   minimumPaymentXof: number;
   duoPriceXof: number | null;
   duoMinimumPaymentXof: number | null;
+  offers?: OffreSprintApi[];
   startAt: string;
   endAt: string;
   capacity: number | null;
@@ -47,6 +60,16 @@ export type Sprint = {
   enrolledCount: number;
   /** Personnes inscrites — un dossier DUO qualifié vaut 2. */
   enrolledSeats: number;
+};
+
+export type OffreEdition = {
+  id: number | null;
+  code: string;
+  label: string;
+  description: string | null;
+  places: number;
+  prixFCFA: number;
+  minimumFCFA: number;
 };
 
 export type Edition = {
@@ -78,6 +101,8 @@ export type Edition = {
   prixDuoFCFA: number | null;
   /** Minimum duo, ou `null` (on utilise alors `minimumFCFA`). */
   minimumDuoFCFA: number | null;
+  /** Offres actives du sprint, ordonnées par `sortOrder`. */
+  offres: OffreEdition[];
 };
 
 /**
@@ -135,7 +160,71 @@ function normaliseModules(bruts?: string[] | null): string[] {
     .filter((item) => item.length > 0);
 }
 
+function normaliseOffres(sprint: Sprint): OffreEdition[] {
+  if (Array.isArray(sprint.offers) && sprint.offers.length > 0) {
+    const actives = sprint.offers
+      .filter((o) => o.isActive !== false)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    if (actives.length > 0) {
+      return actives.map((o) => ({
+        id: o.id,
+        code: o.code,
+        label: o.label,
+        description: o.description?.trim() || null,
+        places: o.seatsCount,
+        prixFCFA: o.priceXof,
+        minimumFCFA: o.minimumPaymentXof,
+      }));
+    }
+  }
+  const fallback: OffreEdition[] = [
+    {
+      id: null,
+      code: "solo",
+      label: "Solo",
+      description: null,
+      places: 1,
+      prixFCFA: sprint.priceXof,
+      minimumFCFA: sprint.minimumPaymentXof,
+    },
+  ];
+  if (sprint.duoPriceXof != null) {
+    fallback.push({
+      id: null,
+      code: "duo",
+      label: "Duo",
+      description: null,
+      places: 2,
+      prixFCFA: sprint.duoPriceXof,
+      minimumFCFA: sprint.duoMinimumPaymentXof ?? sprint.minimumPaymentXof,
+    });
+  }
+  return fallback;
+}
+
+export function formateTarifsEdition(
+  edition: Edition,
+  devise = "FCFA",
+): string {
+  const offres = edition.offres;
+  if (!offres || offres.length === 0) {
+    return `${edition.prixFCFA.toLocaleString("fr-FR")} ${devise}`;
+  }
+  if (offres.length === 1) {
+    const o = offres[0];
+    if (o.label.toLowerCase() === "solo") {
+      return `${o.prixFCFA.toLocaleString("fr-FR")} ${devise}`;
+    }
+    return `${o.label} ${o.prixFCFA.toLocaleString("fr-FR")} ${devise}`;
+  }
+  return `${offres
+    .map((o) => `${o.label} ${o.prixFCFA.toLocaleString("fr-FR")}`)
+    .join(" · ")} ${devise}`;
+}
+
 export function versEdition(sprint: Sprint): Edition {
+  const offres = normaliseOffres(sprint);
+  const principale = offres[0];
   return {
     id: sprint.id,
     statut: sprint.status,
@@ -145,10 +234,11 @@ export function versEdition(sprint: Sprint): Edition {
     dateFin: sprint.endAt,
     ville: sprint.city?.trim() || A_DETERMINER,
     lieu: sprint.location?.trim() || A_DETERMINER,
-    prixFCFA: sprint.priceXof,
-    minimumFCFA: sprint.minimumPaymentXof,
+    prixFCFA: principale?.prixFCFA ?? sprint.priceXof,
+    minimumFCFA: principale?.minimumFCFA ?? sprint.minimumPaymentXof,
     prixDuoFCFA: sprint.duoPriceXof ?? null,
     minimumDuoFCFA: sprint.duoMinimumPaymentXof ?? null,
+    offres,
     quota: sprint.capacity,
     // Compteur public : les places occupées (un DUO qualifié = 2),
     // repli sur les dossiers, `null` si l'API ne porte pas le compteur.
@@ -199,10 +289,12 @@ export async function recupereSprints(): Promise<Edition[]> {
       return Number.isFinite(finMs) && finMs < maintenant ? 1 : 0;
     };
     return page.items
-      .filter(
-        (sprint) =>
-          sprint.status === "ACTIVE" || sprint.status === "INACTIVE",
-      )
+      .filter((sprint) => {
+        if (sprint.status === "INACTIVE") return true;
+        if (sprint.status !== "ACTIVE") return false;
+        const finMs = Date.parse(sprint.endAt);
+        return !Number.isFinite(finMs) || finMs > maintenant;
+      })
       .map(versEdition)
       .sort(
         (a, b) =>

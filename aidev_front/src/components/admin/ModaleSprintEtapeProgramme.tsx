@@ -3,11 +3,11 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { LIBELLE_SPRINT, type Sprint } from "@/lib/admin/types";
-import { CHAMP_CLS, ETIQUETTE_CLS } from "./ModaleSprintEtapes";
+import { CHAMP_CLS, ETIQUETTE_CLS, type OffreBrouillon } from "./ModaleSprintEtapes";
 
 const ETAPES = [
   { numero: 1, titre: "Identité & Dates" },
-  { numero: 2, titre: "Tarifs Solo & Duo" },
+  { numero: 2, titre: "Offres & Tarifs" },
   { numero: 3, titre: "Programme & Statut" },
 ] as const;
 
@@ -266,34 +266,31 @@ export function valideEtape1Sprint(opts: {
   return null;
 }
 
-export function valideEtape2Sprint(opts: {
-  prix: string;
-  minimum: string;
-  prixDuo: string;
-  minimumDuo: string;
-}): string | null {
-  const p = Number(opts.prix.trim());
-  const m = Number(opts.minimum.trim());
-  if (!Number.isInteger(p) || p <= 0) {
-    return "Le prix Solo doit être un entier positif en FCFA.";
+export function valideEtape2Sprint(offres: OffreBrouillon[]): string | null {
+  if (!Array.isArray(offres) || offres.length === 0) {
+    return "Ajoutez au moins une offre de formation.";
   }
-  if (!Number.isInteger(m) || m < 1 || m > p) {
-    return "Versement minimum Solo invalide.";
+  for (let i = 0; i < offres.length; i++) {
+    const o = offres[i];
+    const label = o.label.trim();
+    if (!label) {
+      return `Le nom de l'offre #${i + 1} est requis.`;
+    }
+    const seats = Number(o.seatsCount.trim());
+    if (!Number.isInteger(seats) || seats < 1 || seats > 20) {
+      return `Le nombre de places de "${label}" doit être entre 1 et 20.`;
+    }
+    const p = Number(o.priceXof.trim());
+    const m = Number(o.minimumPaymentXof.trim());
+    if (!Number.isInteger(p) || p <= 0) {
+      return `Le prix de "${label}" doit être un entier positif en FCFA.`;
+    }
+    if (!Number.isInteger(m) || m < 1 || m > p) {
+      return `Versement minimum invalide pour "${label}".`;
+    }
   }
-  const pdTrim = opts.prixDuo.trim();
-  const mdTrim = opts.minimumDuo.trim();
-  if (mdTrim && !pdTrim) return "Le minimum Duo exige un prix Duo.";
-  if (pdTrim) {
-    const pd = Number(pdTrim);
-    if (!Number.isInteger(pd) || pd <= 0) {
-      return "Le prix Duo doit être un entier positif en FCFA.";
-    }
-    if (mdTrim) {
-      const md = Number(mdTrim);
-      if (!Number.isInteger(md) || md < 1 || md > pd) {
-        return "Versement minimum Duo invalide.";
-      }
-    }
+  if (!offres.some((o) => o.isActive)) {
+    return "Au moins une offre doit être active.";
   }
   return null;
 }

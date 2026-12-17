@@ -31,7 +31,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @Roles('ADMIN', 'AGENT')
   @ApiBearerAuth('jwt')
   logout(@CurrentUser() user: { id: number }) {
     return this.auth.logout(user.id);
@@ -40,7 +40,7 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @Roles('ADMIN', 'AGENT')
   @ApiBearerAuth('jwt')
   me(@CurrentUser() user: { id: number }) {
     return this.auth.me(user.id);
@@ -48,7 +48,7 @@ export class AuthController {
 
   @Post('change-password')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @Roles('ADMIN', 'AGENT')
   @ApiBearerAuth('jwt')
   changePassword(
     @CurrentUser() user: { id: number },

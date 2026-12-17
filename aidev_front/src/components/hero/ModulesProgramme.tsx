@@ -33,7 +33,7 @@ const Glyphe = ({ children }: { children: ReactNode }) => (
   </svg>
 );
 
-const GLYPHES = [
+export const GLYPHES = [
   <Glyphe key="g1">
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <path d="M3 9h18M8 9v11" />

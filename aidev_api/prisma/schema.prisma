@@ -8,6 +8,22 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  AGENT
+}
+
+enum PaymentChannel {
+  PAYSTACK_ONLINE
+  CASH
+  MOBILE_MONEY_AGENT
+  PAYSTACK_STUDENT
+  PAYSTACK_AGENT_PERSONAL
+}
+
+enum PaymentValidationStatus {
+  NOT_REQUIRED
+  PENDING_ADMIN
+  APPROVED
+  REJECTED
 }
 
 enum SprintStatus {
@@ -37,17 +53,41 @@ enum EnrollmentPlan {
 }
 
 model User {
-  id           Int      @id @default(autoincrement())
-  name         String   @db.VarChar(150)
-  email        String   @unique @db.VarChar(190)
-  passwordHash String   @map("password_hash") @db.VarChar(255)
-  role         UserRole @default(ADMIN)
-  isActive     Boolean  @default(true) @map("is_active")
-  tokenVersion Int      @default(0) @map("token_version")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id                       Int               @id @default(autoincrement())
+  name                     String            @db.VarChar(150)
+  email                    String            @unique @db.VarChar(190)
+  passwordHash             String            @map("password_hash") @db.VarChar(255)
+  role                     UserRole          @default(ADMIN)
+  isActive                 Boolean           @default(true) @map("is_active")
+  tokenVersion             Int               @default(0) @map("token_version")
+  allSprintsAccess         Boolean           @default(false) @map("all_sprints_access")
+  canCreateEnrollments     Boolean           @default(true) @map("can_create_enrollments")
+  canSearchEnrollments     Boolean           @default(false) @map("can_search_enrollments")
+  canViewSprintEnrollments Boolean           @default(false) @map("can_view_sprint_enrollments")
+  canCollectCash           Boolean           @default(true) @map("can_collect_cash")
+  canCollectMobileMoney    Boolean           @default(true) @map("can_collect_mobile_money")
+  canCollectPaystack       Boolean           @default(true) @map("can_collect_paystack")
+  createdAt                DateTime          @default(now()) @map("created_at")
+  updatedAt                DateTime          @updatedAt @map("updated_at")
+  sprintScopes             UserSprintScope[]
+  createdEnrollments       Enrollment[]      @relation("EnrollmentCreatedBy")
+  collectedPayments        Payment[]         @relation("PaymentCollectedBy")
+  validatedPayments        Payment[]         @relation("PaymentValidatedBy")
 
   @@map("users")
+}
+
+model UserSprintScope {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  sprintId  Int      @map("sprint_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sprint    Sprint   @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sprintId])
+  @@index([sprintId])
+  @@map("user_sprint_scopes")
 }
 
 model Student {
@@ -85,17 +125,43 @@ model Sprint {
   status               SprintStatus @default(DRAFT)
   createdAt            DateTime     @default(now()) @map("created_at")
   updatedAt            DateTime             @updatedAt @map("updated_at")
+  offers               SprintOffer[]
   enrollments          Enrollment[]
   notifications        SprintNotification[]
+  agentScopes          UserSprintScope[]
 
   @@index([status])
   @@map("sprints")
+}
+
+model SprintOffer {
+  id                Int          @id @default(autoincrement())
+  sprintId          Int          @map("sprint_id")
+  code              String       @db.VarChar(60)
+  label             String       @db.VarChar(80)
+  description       String?      @db.VarChar(200)
+  seatsCount        Int          @default(1) @map("seats_count")
+  priceXof          Int          @map("price_xof")
+  minimumPaymentXof Int          @map("minimum_payment_xof")
+  isActive          Boolean      @default(true) @map("is_active")
+  sortOrder         Int          @default(0) @map("sort_order")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  sprint            Sprint       @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  enrollments       Enrollment[]
+
+  @@unique([sprintId, code])
+  @@index([sprintId, isActive, sortOrder])
+  @@map("sprint_offers")
 }
 
 model Enrollment {
   id               Int              @id @default(autoincrement())
   studentId        Int              @map("student_id")
   sprintId         Int              @map("sprint_id")
+  offerId          Int?             @map("offer_id")
+  offerLabel       String?          @map("offer_label") @db.VarChar(80)
+  seatsCount       Int              @default(1) @map("seats_count")
   totalAmountXof   Int              @map("total_amount_xof")
   plan             EnrollmentPlan   @default(SINGLE)
   partnerFirstName String?          @map("partner_first_name") @db.VarChar(100)
@@ -104,37 +170,55 @@ model Enrollment {
   status                 EnrollmentStatus @default(PENDING)
   trackingTokenHash      String           @map("tracking_token_hash") @db.VarChar(255)
   partialTermsAcceptedAt DateTime?        @map("partial_terms_accepted_at")
+  createdById            Int?             @map("created_by_id")
   createdAt              DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
   student          Student          @relation(fields: [studentId], references: [id], onDelete: Restrict)
   sprint           Sprint           @relation(fields: [sprintId], references: [id], onDelete: Restrict)
+  offer            SprintOffer?     @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  createdBy        User?            @relation("EnrollmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   payments         Payment[]
 
   @@index([studentId, sprintId])
   @@index([studentId])
   @@index([sprintId])
+  @@index([offerId])
+  @@index([createdById])
   @@index([status])
   @@map("enrollments")
 }
 
 model Payment {
-  id                Int           @id @default(autoincrement())
-  enrollmentId      Int           @map("enrollment_id")
-  amountXof         Int           @map("amount_xof")
-  currency          String        @default("XOF") @db.VarChar(10)
-  reference         String        @unique @db.VarChar(100)
-  providerReference String?       @map("provider_reference") @db.VarChar(100)
-  status            PaymentStatus @default(PENDING)
-  authorizationUrl  String?       @map("authorization_url") @db.Text
-  paidAt            DateTime?     @map("paid_at")
-  receiptSentAt     DateTime?     @map("receipt_sent_at")
-  providerResponse  Json?         @map("provider_response")
-  createdAt         DateTime      @default(now()) @map("created_at")
-  updatedAt         DateTime      @updatedAt @map("updated_at")
-  enrollment        Enrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  id                Int                     @id @default(autoincrement())
+  enrollmentId      Int                     @map("enrollment_id")
+  amountXof         Int                     @map("amount_xof")
+  currency          String                  @default("XOF") @db.VarChar(10)
+  reference         String                  @unique @db.VarChar(100)
+  providerReference String?                 @map("provider_reference") @db.VarChar(100)
+  status            PaymentStatus           @default(PENDING)
+  channel           PaymentChannel          @default(PAYSTACK_ONLINE)
+  validationStatus  PaymentValidationStatus @default(NOT_REQUIRED) @map("validation_status")
+  collectedById     Int?                    @map("collected_by_id")
+  validatedById     Int?                    @map("validated_by_id")
+  validatedAt       DateTime?               @map("validated_at")
+  externalReference String?                 @map("external_reference") @db.VarChar(120)
+  collectionNote    String?                 @map("collection_note") @db.VarChar(500)
+  rejectionReason   String?                 @map("rejection_reason") @db.VarChar(500)
+  authorizationUrl  String?                 @map("authorization_url") @db.Text
+  paidAt            DateTime?               @map("paid_at")
+  receiptSentAt     DateTime?               @map("receipt_sent_at")
+  providerResponse  Json?                   @map("provider_response")
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @updatedAt @map("updated_at")
+  enrollment        Enrollment              @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  collectedBy       User?                   @relation("PaymentCollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
+  validatedBy       User?                   @relation("PaymentValidatedBy", fields: [validatedById], references: [id], onDelete: SetNull)
 
   @@index([enrollmentId])
   @@index([status])
+  @@index([channel])
+  @@index([validationStatus])
+  @@index([collectedById])
   @@index([createdAt])
   @@index([providerReference])
   @@map("payments")
@@ -146,6 +230,8 @@ model SiteSetting {
   whatsappDisplay String   @map("whatsapp_display") @db.VarChar(30)
   whatsappHref    String   @map("whatsapp_href") @db.VarChar(255)
   contactEmail    String?  @map("contact_email") @db.VarChar(180)
+  currencyLabel   String   @default("FCFA") @map("currency_label") @db.VarChar(16)
+  currencyCode    String   @default("XOF") @map("currency_code") @db.VarChar(10)
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   @@map("site_settings")

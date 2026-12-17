@@ -19,6 +19,7 @@ type LienNav = {
   libelle: string;
   exact?: boolean;
   icone: IconSvgElement;
+  roles: ("ADMIN" | "AGENT")[];
 };
 
 const LIENS: readonly LienNav[] = [
@@ -27,26 +28,43 @@ const LIENS: readonly LienNav[] = [
     libelle: "Tableau de bord",
     exact: true,
     icone: DashboardSquare01Icon,
+    roles: ["ADMIN"],
   },
   {
     href: "/admin/sprints",
     libelle: "Sprints",
     icone: Rocket01Icon,
+    roles: ["ADMIN"],
   },
   {
     href: "/admin/inscriptions",
     libelle: "Inscriptions",
     icone: UserGroupIcon,
+    roles: ["ADMIN"],
   },
   {
     href: "/admin/paiements",
     libelle: "Paiements",
     icone: CreditCardIcon,
+    roles: ["ADMIN"],
   },
   {
     href: "/admin/contenu",
     libelle: "Contenu",
     icone: PaintBoardIcon,
+    roles: ["ADMIN"],
+  },
+  {
+    href: "/admin/equipe",
+    libelle: "Équipe",
+    icone: UserGroupIcon,
+    roles: ["ADMIN"],
+  },
+  {
+    href: "/admin/guichet",
+    libelle: "Guichet",
+    icone: CreditCardIcon,
+    roles: ["AGENT"],
   },
 ];
 
@@ -55,18 +73,20 @@ function estActif(pathname: string, lien: LienNav): boolean {
   return pathname === lien.href || pathname.startsWith(`${lien.href}/`);
 }
 
-export function NavigationAdmin() {
+export function NavigationAdmin({ role = "ADMIN" }: { role?: string }) {
   const pathname = usePathname() || "/admin";
   const [ouvertMobile, setOuvertMobile] = useState(false);
+  const roleNormalise = role === "AGENT" ? "AGENT" : "ADMIN";
+  const liensVisibles = LIENS.filter((l) => l.roles.includes(roleNormalise));
 
   return (
     <>
       <nav
         aria-label="Navigation administration"
-        className="hidden shrink-0 items-center gap-0.5 rounded-pill border border-fg/10
-                   bg-bg/60 p-1 lg:flex xl:gap-1"
+        className="hidden shrink-0 items-center gap-0.5 rounded-pill
+                   border border-fg/10 bg-bg/60 p-1 min-[1360px]:flex"
       >
-        {LIENS.map((lien) => {
+        {liensVisibles.map((lien) => {
           const actif = estActif(pathname, lien);
           return (
             <Link
@@ -74,9 +94,9 @@ export function NavigationAdmin() {
               href={lien.href}
               aria-current={actif ? "page" : undefined}
               className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap
-                          rounded-pill border px-2.5 py-1.5 font-mono text-[0.8rem]
+                          rounded-pill border px-2.5 py-1.5 font-mono text-[0.76rem]
                           transition-colors outline-none focus-visible:border-fg
-                          xl:px-3 xl:text-small ${
+                          2xl:px-3 2xl:text-small ${
                             actif
                               ? "border-accent/50 bg-accent/15 font-semibold text-fg"
                               : "border-transparent text-fg/60 hover:bg-fg/5 hover:text-fg/90"
@@ -84,7 +104,7 @@ export function NavigationAdmin() {
             >
               <HugeiconsIcon
                 icon={lien.icone}
-                size={15}
+                size={14}
                 className={actif ? "text-accent" : "text-fg/45"}
               />
               <span>{lien.libelle}</span>
@@ -93,7 +113,7 @@ export function NavigationAdmin() {
         })}
       </nav>
 
-      <div className="lg:hidden">
+      <div className="min-[1360px]:hidden">
         <button
           type="button"
           onClick={() => setOuvertMobile((v) => !v)}
@@ -117,7 +137,7 @@ export function NavigationAdmin() {
                        bg-surface px-4 py-3 shadow-none"
           >
             <div className="mx-auto flex max-w-[90rem] flex-col gap-1.5">
-              {LIENS.map((lien) => {
+              {liensVisibles.map((lien) => {
                 const actif = estActif(pathname, lien);
                 return (
                   <Link

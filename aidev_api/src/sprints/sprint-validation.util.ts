@@ -47,6 +47,165 @@ export function normalizeModules(
   return cleaned.length > 0 ? cleaned : null;
 }
 
+export interface NormalizedSprintOffer {
+  id?: number;
+  code: string;
+  label: string;
+  description: string | null;
+  seatsCount: number;
+  priceXof: number;
+  minimumPaymentXof: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+function slugifyOfferCode(raw: string): string {
+  const slug = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50);
+  return slug || 'offre';
+}
+
+export function normalizeSprintOffers(
+  offers: Array<{
+    id?: number;
+    code?: string;
+    label: string;
+    description?: string | null;
+    seatsCount: number;
+    priceXof: number;
+    minimumPaymentXof: number;
+    isActive?: boolean;
+    sortOrder?: number;
+  }>,
+): NormalizedSprintOffer[] {
+  if (!Array.isArray(offers) || offers.length === 0) {
+    throw new BadRequestException({
+      code: 'OFFERS_REQUIRED',
+      message: 'Au moins une offre de formation est requise.',
+    });
+  }
+
+  const usedCodes = new Set<string>();
+  const normalized: NormalizedSprintOffer[] = offers.map((o, idx) => {
+    const label = o.label?.trim();
+    if (!label) {
+      throw new BadRequestException({
+        code: 'INVALID_OFFER_LABEL',
+        message: "Le nom de chaque offre est requis.",
+      });
+    }
+    if (!Number.isInteger(o.seatsCount) || o.seatsCount < 1) {
+      throw new BadRequestException({
+        code: 'INVALID_OFFER_SEATS',
+        message: `Le nombre de places pour "${label}" doit etre au moins 1.`,
+      });
+    }
+    if (!Number.isInteger(o.priceXof) || o.priceXof < 1) {
+      throw new BadRequestException({
+        code: 'INVALID_OFFER_PRICE',
+        message: `Le prix de "${label}" doit etre positif.`,
+      });
+    }
+    if (
+      !Number.isInteger(o.minimumPaymentXof) ||
+      o.minimumPaymentXof < 1 ||
+      o.minimumPaymentXof > o.priceXof
+    ) {
+      throw new BadRequestException({
+        code: 'MINIMUM_EXCEEDS_PRICE',
+        message: `Le versement minimum de "${label}" ne peut pas depasser son prix.`,
+      });
+    }
+
+    const baseCode = slugifyOfferCode(o.code?.trim() || label);
+    let code = baseCode;
+    let suffix = 2;
+    while (usedCodes.has(code)) {
+      code = `${baseCode.slice(0, 45)}-${suffix++}`;
+    }
+    usedCodes.add(code);
+
+    return {
+      ...(o.id ? { id: o.id } : {}),
+      code,
+      label,
+      description: normalizeOptionalText(o.description),
+      seatsCount: o.seatsCount,
+      priceXof: o.priceXof,
+      minimumPaymentXof: o.minimumPaymentXof,
+      isActive: o.isActive !== false,
+      sortOrder: typeof o.sortOrder === 'number' ? o.sortOrder : idx,
+    };
+  });
+
+  if (!normalized.some((o) => o.isActive)) {
+    throw new BadRequestException({
+      code: 'ACTIVE_OFFER_REQUIRED',
+      message: 'Au moins une offre active est requise.',
+    });
+  }
+
+  return normalized.sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function buildLegacySprintOffers(params: {
+  priceXof: number;
+  minimumPaymentXof: number;
+  duoPriceXof?: number | null;
+  duoMinimumPaymentXof?: number | null;
+}): NormalizedSprintOffer[] {
+  const list: NormalizedSprintOffer[] = [
+    {
+      code: 'solo',
+      label: 'Solo',
+      description: null,
+      seatsCount: 1,
+      priceXof: params.priceXof,
+      minimumPaymentXof: params.minimumPaymentXof,
+      isActive: true,
+      sortOrder: 0,
+    },
+  ];
+  if (params.duoPriceXof != null) {
+    list.push({
+      code: 'duo',
+      label: 'Duo',
+      description: null,
+      seatsCount: 2,
+      priceXof: params.duoPriceXof,
+      minimumPaymentXof: params.duoMinimumPaymentXof ?? params.minimumPaymentXof,
+      isActive: true,
+      sortOrder: 1,
+    });
+  }
+  return list;
+}
+
+export function deriveLegacyAmountsFromOffers(offers: NormalizedSprintOffer[]): {
+  priceXof: number;
+  minimumPaymentXof: number;
+  duoPriceXof: number | null;
+  duoMinimumPaymentXof: number | null;
+} {
+  const active = offers.filter((o) => o.isActive);
+  const pool = active.length > 0 ? active : offers;
+  const primary =
+    pool.find((o) => o.seatsCount === 1) ?? pool[0];
+  const duo = pool.find((o) => o.seatsCount === 2 && o !== primary) ?? null;
+
+  return {
+    priceXof: primary.priceXof,
+    minimumPaymentXof: primary.minimumPaymentXof,
+    duoPriceXof: duo ? duo.priceXof : null,
+    duoMinimumPaymentXof: duo ? duo.minimumPaymentXof : null,
+  };
+}
+
 export function buildSprintUpdateData(
   data: Partial<{
     name: string;

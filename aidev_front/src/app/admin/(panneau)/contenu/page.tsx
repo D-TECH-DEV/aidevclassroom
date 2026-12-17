@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import {
   contenuSite,
   exigeSession,
+  moiSession,
   sessionPerdue,
   traduitAdmin,
 } from "@/lib/admin/api";
@@ -31,6 +32,8 @@ export default async function PageContenuAdmin() {
 
 async function ContenuCharge() {
   await exigeSession();
+  const moi = await moiSession().catch(() => null);
+  if (moi?.role === "AGENT") redirect("/admin/guichet");
   try {
     const donnees = await contenuSite();
     return <FormulaireContenu initial={donnees} />;

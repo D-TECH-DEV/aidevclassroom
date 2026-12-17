@@ -17,7 +17,12 @@ import {
 } from "@/app/admin/actions";
 import type { Sprint } from "@/lib/admin/types";
 import { Alerte } from "./Briques";
-import { EtapeIdentite, EtapeTarifs } from "./ModaleSprintEtapes";
+import {
+  EtapeIdentite,
+  EtapeTarifs,
+  offresInitialesDepuisSprint,
+  type OffreBrouillon,
+} from "./ModaleSprintEtapes";
 import { emettreToastNotificationMail } from "./ToastNotificationMail";
 import {
   BarreEtapesModale,
@@ -67,21 +72,9 @@ export function ModaleSprint({
   const [capacite, setCapacite] = useState(
     sprint?.capacity != null ? String(sprint.capacity) : "",
   );
-  const [prix, setPrix] = useState(
-    sprint?.priceXof != null ? String(sprint.priceXof) : "",
+  const [offres, setOffres] = useState<OffreBrouillon[]>(() =>
+    offresInitialesDepuisSprint(sprint),
   );
-  const [minimum, setMinimum] = useState(
-    sprint?.minimumPaymentXof != null ? String(sprint.minimumPaymentXof) : "",
-  );
-  const [prixDuo, setPrixDuo] = useState(
-    sprint?.duoPriceXof != null ? String(sprint.duoPriceXof) : "",
-  );
-  const [minimumDuo, setMinimumDuo] = useState(
-    sprint?.duoMinimumPaymentXof != null
-      ? String(sprint.duoMinimumPaymentXof)
-      : "",
-  );
-  const [retirerDuo, setRetirerDuo] = useState(false);
   const [ville, setVille] = useState(sprint?.city ?? "");
   const [format, setFormat] = useState(sprint?.format ?? "");
   const [lieu, setLieu] = useState(sprint?.location ?? "");
@@ -114,7 +107,7 @@ export function ModaleSprint({
   }
 
   function check2() {
-    const err = valideEtape2Sprint({ prix, minimum, prixDuo, minimumDuo });
+    const err = valideEtape2Sprint(offres);
     setErreurEtape(err);
     return err === null;
   }
@@ -132,14 +125,21 @@ export function ModaleSprint({
     }
   }
 
-  const pNum = Number(prix);
-  const mNum = Number(minimum);
-  const ratioAcompte =
-    Number.isFinite(pNum) && pNum > 0 && Number.isFinite(mNum) && mNum > 0
-      ? Math.round((mNum / pNum) * 100)
-      : null;
-
   if (!ouvert) return null;
+
+  const offresJson = JSON.stringify(
+    offres.map((o, idx) => ({
+      ...(o.id ? { id: o.id } : {}),
+      ...(o.code ? { code: o.code } : {}),
+      label: o.label.trim(),
+      description: o.description.trim() || null,
+      seatsCount: Number(o.seatsCount) || 1,
+      priceXof: Number(o.priceXof) || 0,
+      minimumPaymentXof: Number(o.minimumPaymentXof) || 0,
+      isActive: o.isActive,
+      sortOrder: idx,
+    })),
+  );
 
   const champsCaches: Array<[string, string]> = [
     ["mode", "modale"],
@@ -149,11 +149,7 @@ export function ModaleSprint({
     ["debut", debut],
     ["fin", fin],
     ["capacite", capacite],
-    ["prix", prix],
-    ["minimum", minimum],
-    ["prixDuo", prixDuo],
-    ["minimumDuo", minimumDuo],
-    ["retirerDuo", retirerDuo ? "oui" : "non"],
+    ["offresJson", offresJson],
     ["ville", ville],
     ["format", format],
     ["lieu", lieu],
@@ -229,15 +225,7 @@ export function ModaleSprint({
               />
             ) : null}
             {etape === 2 ? (
-              <EtapeTarifs
-                edition={edition} sprint={sprint}
-                prix={prix} setPrix={setPrix}
-                minimum={minimum} setMinimum={setMinimum}
-                prixDuo={prixDuo} setPrixDuo={setPrixDuo}
-                minimumDuo={minimumDuo} setMinimumDuo={setMinimumDuo}
-                retirerDuo={retirerDuo} setRetirerDuo={setRetirerDuo}
-                ratioAcompte={ratioAcompte}
-              />
+              <EtapeTarifs offres={offres} setOffres={setOffres} />
             ) : null}
             {etape === 3 ? (
               <EtapeProgramme

@@ -4,10 +4,20 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 
-export function sanitizeAdmin<T extends { passwordHash?: unknown }>(u: T) {
-  const rest = { ...u };
-  delete rest.passwordHash;
-  return rest;
+export function sanitizeAdmin<
+  T extends {
+    passwordHash?: unknown;
+    sprintScopes?: { sprintId: number }[];
+  },
+>(u: T) {
+  const { passwordHash: _pw, sprintScopes, ...rest } = u;
+  void _pw;
+  return {
+    ...rest,
+    ...(sprintScopes !== undefined
+      ? { allowedSprintIds: sprintScopes.map((s) => s.sprintId) }
+      : {}),
+  };
 }
 
 @Injectable()
@@ -25,6 +35,7 @@ export class AuthService {
   async validateAdmin(email: string, password: string) {
     const user = await this.prisma.user.findUnique({
       where: { email: this.normalizeEmail(email) },
+      include: { sprintScopes: { select: { sprintId: true } } },
     });
     if (!user || !user.isActive) {
       throw new UnauthorizedException({
@@ -67,7 +78,10 @@ export class AuthService {
   }
 
   async me(userId: number) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { sprintScopes: { select: { sprintId: true } } },
+    });
     if (!user || !user.isActive) {
       throw new UnauthorizedException({
         code: 'UNAUTHORIZED',

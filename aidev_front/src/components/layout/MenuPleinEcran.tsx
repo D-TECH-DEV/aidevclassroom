@@ -6,6 +6,7 @@ import gsap from "gsap";
 
 import { BoutonReserver } from "@/components/inscription/BoutonReserver";
 import { BoutonCompleterInscription } from "@/components/paiement/BoutonCompleterInscription";
+import { LogoMarque } from "./LogoMarque";
 
 type Ancre = { href: string; label: string };
 
@@ -79,9 +80,7 @@ export function MenuPleinEcran({ ancres }: { ancres: readonly Ancre[] }) {
         >
           <div className="shell flex items-center justify-between
                           pb-4 pt-[calc(1rem+env(safe-area-inset-top,0rem))]">
-            <p className="text-h3 font-bold tracking-tight">
-              <span className="text-accent">AI</span>DevClassroom
-            </p>
+            <LogoMarque className="h-6 w-auto" />
             <button
               type="button"
               onClick={() => setOuvert(false)}

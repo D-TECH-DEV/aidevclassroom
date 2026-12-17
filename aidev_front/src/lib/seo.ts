@@ -3,6 +3,22 @@ import type { ContenuSite, FormateurPublic, QuestionFaq } from "@/lib/contenu";
 
 const URL_DEFAUT = "https://ai-devclassroom.com";
 
+export function normaliseMetaDescription(
+  brut: string | null | undefined,
+  ville = "Yamoussoukro",
+): string {
+  const propre = (brut ?? "").replace(/\s+/g, " ").trim();
+  const suffixe = `Formation pratique en présentiel à ${ville} (Côte d'Ivoire) avec AIDevClassroom : architecture, sécurité et déploiement en ligne.`;
+  if (propre.length >= 135) {
+    return propre.length <= 165 ? propre : `${propre.slice(0, 157).trimEnd()}...`;
+  }
+  if (propre.length === 0) {
+    return suffixe.length <= 165 ? suffixe : `${suffixe.slice(0, 157).trimEnd()}...`;
+  }
+  const combine = `${propre.replace(/[.!?]+$/, "")}. ${suffixe}`;
+  return combine.length <= 165 ? combine : `${combine.slice(0, 157).trimEnd()}...`;
+}
+
 export function recupereSiteUrl(): string {
   const brut = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (!brut) return URL_DEFAUT;
@@ -82,6 +98,7 @@ function construitSchemaFormateur(
 function construitSchemaOffres(
   sprint: Edition,
   baseUrl: string,
+  currencyCode = "XOF",
 ): Record<string, unknown>[] {
   const placesRestantes =
     sprint.quota != null && sprint.inscrits != null
@@ -94,13 +111,26 @@ function construitSchemaOffres(
         ? "https://schema.org/SoldOut"
         : "https://schema.org/InStock";
 
+  if (sprint.offres && sprint.offres.length > 0) {
+    return sprint.offres.map((o) => ({
+      "@type": "Offer",
+      name: `${o.label} — ${sprint.nom}`,
+      category: o.label,
+      price: o.prixFCFA,
+      priceCurrency: currencyCode,
+      availability: disponibilite,
+      url: `${baseUrl}/#session`,
+      validFrom: sprint.dateDebut,
+    }));
+  }
+
   const offres: Record<string, unknown>[] = [
     {
       "@type": "Offer",
       name: `Inscription Solo — ${sprint.nom}`,
       category: "Solo",
       price: sprint.prixFCFA,
-      priceCurrency: "XOF",
+      priceCurrency: currencyCode,
       availability: disponibilite,
       url: `${baseUrl}/#session`,
       validFrom: sprint.dateDebut,
@@ -113,7 +143,7 @@ function construitSchemaOffres(
       name: `Inscription Duo (2 personnes) — ${sprint.nom}`,
       category: "Duo",
       price: sprint.prixDuoFCFA,
-      priceCurrency: "XOF",
+      priceCurrency: currencyCode,
       availability: disponibilite,
       url: `${baseUrl}/#session`,
       validFrom: sprint.dateDebut,
@@ -127,6 +157,7 @@ function construitSchemaSprint(
   sprint: Edition,
   formateurs: FormateurPublic[],
   baseUrl: string,
+  currencyCode: string,
 ): Record<string, unknown> {
   const ville =
     sprint.ville && sprint.ville !== A_DETERMINER
@@ -136,7 +167,7 @@ function construitSchemaSprint(
     sprint.lieu && sprint.lieu !== A_DETERMINER
       ? sprint.lieu
       : "Yamoussoukro, Côte d'Ivoire";
-  const offres = construitSchemaOffres(sprint, baseUrl);
+  const offres = construitSchemaOffres(sprint, baseUrl, currencyCode);
   const instructeurs = formateurs.map((f) =>
     construitSchemaFormateur(f, baseUrl),
   );
@@ -202,6 +233,7 @@ function construitSchemaEvenement(
   edition: Edition,
   formateurs: FormateurPublic[],
   baseUrl: string,
+  currencyCode: string,
 ): Record<string, unknown> {
   const ville =
     edition.ville && edition.ville !== A_DETERMINER
@@ -237,7 +269,7 @@ function construitSchemaEvenement(
         addressCountry: "CI",
       },
     },
-    offers: construitSchemaOffres(edition, baseUrl),
+    offers: construitSchemaOffres(edition, baseUrl, currencyCode),
     image: [`${baseUrl}/opengraph-image`],
   };
 
@@ -306,9 +338,11 @@ export function construitJsonLdAccueil({
     name: "AIDevClassroom",
     alternateName: [
       "AI Dev Classroom",
+      "Ai Dev Classroom",
+      "AiDev Classroom",
       "Aidev Yakro",
       "AIDevClassroom Yakro",
-      "AIDev Yamoussoukro",
+      ...Array.from(new Set(sprints.map((s) => s.nom).filter(Boolean))),
     ],
     url: baseUrl,
     logo: {
@@ -371,6 +405,11 @@ export function construitJsonLdAccueil({
     "@id": `${baseUrl}/#website`,
     url: baseUrl,
     name: "AIDevClassroom",
+    alternateName: [
+      "AI Dev Classroom",
+      "Ai Dev Classroom",
+      "AiDev Classroom",
+    ],
     inLanguage: "fr-CI",
     publisher: {
       "@id": `${baseUrl}/#organization`,
@@ -398,12 +437,17 @@ export function construitJsonLdAccueil({
 
   const graph: Record<string, unknown>[] = [organisation, siteWeb, pageWeb];
 
+  const currencyCode = contenu.currencyCode || "XOF";
   for (const sprint of sprints) {
-    graph.push(construitSchemaSprint(sprint, contenu.trainers, baseUrl));
+    graph.push(
+      construitSchemaSprint(sprint, contenu.trainers, baseUrl, currencyCode),
+    );
   }
 
   if (edition) {
-    graph.push(construitSchemaEvenement(edition, contenu.trainers, baseUrl));
+    graph.push(
+      construitSchemaEvenement(edition, contenu.trainers, baseUrl, currencyCode),
+    );
   }
 
   const schemaFaq = construitSchemaFaq(contenu.faqs, baseUrl);

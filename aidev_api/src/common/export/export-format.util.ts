@@ -118,8 +118,11 @@ export function formatDateAbidjan(date: Date): string {
   }).format(date);
 }
 
-export function formatXof(value: number): string {
-  return `${new Intl.NumberFormat('fr-FR').format(Math.round(value))} FCFA`;
+export function formatXof(value: number, currencyLabel = 'FCFA'): string {
+  const formatted = new Intl.NumberFormat('fr-FR')
+    .format(Math.round(value))
+    .replace(/[\u00A0\u202F]/g, ' ');
+  return `${formatted} ${currencyLabel}`;
 }
 
 export function sanitizeSpreadsheetCell(value: string): string {

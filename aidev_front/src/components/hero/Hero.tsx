@@ -2,7 +2,7 @@ import Aurora from "@/components/backgrounds/Aurora";
 import { CarteInfos } from "./CarteInfos";
 import { BoutonReserver } from "@/components/inscription/BoutonReserver";
 import { CountdownFlip } from "./CountdownFlip";
-import { ModulesProgramme } from "./ModulesProgramme";
+import { PileParcours } from "./pile/PileParcours";
 import { SeatsGauge } from "./SeatsGauge";
 import type { Edition } from "@/lib/edition";
 
@@ -127,7 +127,7 @@ export function Hero({ edition }: { edition: Edition | null }) {
             </div>
           </div>
 
-          {edition ? <ModulesProgramme modules={edition.modules} /> : null}
+          {edition ? <PileParcours modules={edition.modules} /> : null}
         </div>
 
       </div>

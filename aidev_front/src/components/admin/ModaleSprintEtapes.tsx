@@ -146,133 +146,251 @@ export function EtapeIdentite({
   );
 }
 
+export type OffreBrouillon = {
+  id?: number;
+  code?: string;
+  label: string;
+  description: string;
+  seatsCount: string;
+  priceXof: string;
+  minimumPaymentXof: string;
+  isActive: boolean;
+};
+
+export function offresInitialesDepuisSprint(sprint?: Sprint | null): OffreBrouillon[] {
+  if (sprint?.offers && sprint.offers.length > 0) {
+    return sprint.offers.map((o) => ({
+      id: o.id,
+      code: o.code,
+      label: o.label,
+      description: o.description ?? "",
+      seatsCount: String(o.seatsCount),
+      priceXof: String(o.priceXof),
+      minimumPaymentXof: String(o.minimumPaymentXof),
+      isActive: o.isActive !== false,
+    }));
+  }
+  if (sprint) {
+    const base: OffreBrouillon[] = [
+      {
+        code: "solo",
+        label: "Solo",
+        description: "",
+        seatsCount: "1",
+        priceXof: String(sprint.priceXof),
+        minimumPaymentXof: String(sprint.minimumPaymentXof),
+        isActive: true,
+      },
+    ];
+    if (sprint.duoPriceXof != null) {
+      base.push({
+        code: "duo",
+        label: "Duo",
+        description: "",
+        seatsCount: "2",
+        priceXof: String(sprint.duoPriceXof),
+        minimumPaymentXof: String(
+          sprint.duoMinimumPaymentXof ?? sprint.minimumPaymentXof,
+        ),
+        isActive: true,
+      });
+    }
+    return base;
+  }
+  return [
+    {
+      label: "Solo",
+      description: "",
+      seatsCount: "1",
+      priceXof: "",
+      minimumPaymentXof: "",
+      isActive: true,
+    },
+  ];
+}
+
 export function EtapeTarifs({
-  edition,
-  sprint,
-  prix,
-  setPrix,
-  minimum,
-  setMinimum,
-  prixDuo,
-  setPrixDuo,
-  minimumDuo,
-  setMinimumDuo,
-  retirerDuo,
-  setRetirerDuo,
-  ratioAcompte,
+  offres,
+  setOffres,
 }: {
-  edition: boolean;
-  sprint?: Sprint | null;
-  prix: string;
-  setPrix: (v: string) => void;
-  minimum: string;
-  setMinimum: (v: string) => void;
-  prixDuo: string;
-  setPrixDuo: (v: string) => void;
-  minimumDuo: string;
-  setMinimumDuo: (v: string) => void;
-  retirerDuo: boolean;
-  setRetirerDuo: (v: boolean) => void;
-  ratioAcompte: number | null;
+  offres: OffreBrouillon[];
+  setOffres: (v: OffreBrouillon[]) => void;
 }) {
+  function majOffre(index: number, patch: Partial<OffreBrouillon>) {
+    setOffres(
+      offres.map((o, i) => (i === index ? { ...o, ...patch } : o)),
+    );
+  }
+
+  function ajouterOffre() {
+    setOffres([
+      ...offres,
+      {
+        label: "",
+        description: "",
+        seatsCount: "1",
+        priceXof: "",
+        minimumPaymentXof: "",
+        isActive: true,
+      },
+    ]);
+  }
+
+  function supprimerOffre(index: number) {
+    if (offres.length <= 1) return;
+    setOffres(offres.filter((_, i) => i !== index));
+  }
+
   return (
-    <div className="flex flex-col gap-5">
-      <div className="rounded-field border border-fg/15 bg-bg/50 p-4">
-        <p className={`${ETIQUETTE_CLS} text-accent`}>Forfait Solo</p>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5">
-            <span className={ETIQUETTE_CLS}>Prix total (FCFA)</span>
-            <input
-              type="number"
-              required
-              min={1}
-              step={1}
-              value={prix}
-              onChange={(e) => setPrix(e.target.value)}
-              placeholder="20000"
-              className={`${CHAMP_CLS} font-mono`}
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5">
-            <span className={ETIQUETTE_CLS}>Versement minimum (FCFA)</span>
-            <input
-              type="number"
-              required
-              min={1}
-              step={1}
-              value={minimum}
-              onChange={(e) => setMinimum(e.target.value)}
-              placeholder="5000"
-              className={`${CHAMP_CLS} font-mono`}
-            />
-          </label>
-        </div>
-        {ratioAcompte !== null ? (
-          <p className="mt-2.5 font-mono text-small text-fg/55">
-            Acompte minimum calculé :{" "}
-            <span className="text-accent">{ratioAcompte} %</span> du tarif Solo.
-          </p>
-        ) : null}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-mono text-small text-fg/65">
+          Créez librement les offres de ce sprint (Solo, Duo, Étudiant, VIP, Groupe...).
+        </p>
+        <button
+          type="button"
+          onClick={ajouterOffre}
+          className="rounded-field border border-accent/50 bg-accent/10 px-3.5 py-1.5 font-mono text-small font-semibold text-accent transition-colors hover:bg-accent/20"
+        >
+          + Ajouter une offre
+        </button>
       </div>
 
-      <div className="rounded-field border border-fg/15 bg-bg/50 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className={ETIQUETTE_CLS}>Forfait Duo (optionnel · 2 places)</p>
-          {edition && sprint?.duoPriceXof != null ? (
-            <label className="flex items-center gap-2 font-mono text-small text-fg/70">
-              <input
-                type="checkbox"
-                checked={retirerDuo}
-                onChange={(e) => {
-                  setRetirerDuo(e.target.checked);
-                  if (e.target.checked) {
-                    setPrixDuo("");
-                    setMinimumDuo("");
+      {offres.map((offre, index) => {
+        const p = Number(offre.priceXof);
+        const m = Number(offre.minimumPaymentXof);
+        const ratio =
+          Number.isFinite(p) && p > 0 && Number.isFinite(m) && m > 0
+            ? Math.round((m / p) * 100)
+            : null;
+
+        return (
+          <div
+            key={offre.id ?? offre.code ?? `offre-${index}`}
+            className={`rounded-field border p-4 ${
+              offre.isActive
+                ? "border-fg/15 bg-bg/50"
+                : "border-fg/10 bg-bg/25 opacity-65"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={`${ETIQUETTE_CLS} text-accent`}>
+                Offre #{index + 1}
+              </span>
+              <div className="flex items-center gap-4">
+                <label className="flex items-center gap-2 font-mono text-small text-fg/75">
+                  <input
+                    type="checkbox"
+                    checked={offre.isActive}
+                    onChange={(e) =>
+                      majOffre(index, { isActive: e.target.checked })
+                    }
+                    className="size-4 accent-[#2ee66b]"
+                  />
+                  <span>Active</span>
+                </label>
+                {offres.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => supprimerOffre(index)}
+                    className="font-mono text-small text-red-400 underline underline-offset-4 hover:text-red-300"
+                  >
+                    Supprimer
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className={ETIQUETTE_CLS}>Nom de l&apos;offre</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={offre.label}
+                  onChange={(e) => majOffre(index, { label: e.target.value })}
+                  placeholder="Ex. Solo, Duo, Étudiant, VIP"
+                  className={CHAMP_CLS}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <span className={ETIQUETTE_CLS}>Places incluses</span>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={20}
+                  step={1}
+                  value={offre.seatsCount}
+                  onChange={(e) =>
+                    majOffre(index, { seatsCount: e.target.value })
                   }
-                }}
-                className="size-4 accent-[#2ee66b]"
-              />
-              <span>Désactiver le Duo</span>
-            </label>
-          ) : null}
-        </div>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5">
-            <span className={ETIQUETTE_CLS}>Prix Duo (FCFA)</span>
-            <input
-              type="number"
-              min={1}
-              step={1}
-              disabled={retirerDuo}
-              value={prixDuo}
-              onChange={(e) => {
-                setRetirerDuo(false);
-                setPrixDuo(e.target.value);
-              }}
-              placeholder="35000"
-              className={`${CHAMP_CLS} font-mono disabled:opacity-45`}
-            />
-          </label>
+                  className={`${CHAMP_CLS} font-mono`}
+                />
+              </label>
+            </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className={ETIQUETTE_CLS}>Minimum Duo (FCFA)</span>
-            <input
-              type="number"
-              min={1}
-              step={1}
-              disabled={retirerDuo}
-              value={minimumDuo}
-              onChange={(e) => {
-                setRetirerDuo(false);
-                setMinimumDuo(e.target.value);
-              }}
-              placeholder="10000"
-              className={`${CHAMP_CLS} font-mono disabled:opacity-45`}
-            />
-          </label>
-        </div>
-      </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5">
+                <span className={ETIQUETTE_CLS}>Prix total (FCFA)</span>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step={1}
+                  value={offre.priceXof}
+                  onChange={(e) =>
+                    majOffre(index, { priceXof: e.target.value })
+                  }
+                  placeholder="50000"
+                  className={`${CHAMP_CLS} font-mono`}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <span className={ETIQUETTE_CLS}>Versement minimum (FCFA)</span>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step={1}
+                  value={offre.minimumPaymentXof}
+                  onChange={(e) =>
+                    majOffre(index, { minimumPaymentXof: e.target.value })
+                  }
+                  placeholder="5000"
+                  className={`${CHAMP_CLS} font-mono`}
+                />
+              </label>
+            </div>
+
+            <label className="mt-3 flex flex-col gap-1.5">
+              <span className={ETIQUETTE_CLS}>
+                Description courte (optionnel)
+              </span>
+              <input
+                type="text"
+                maxLength={200}
+                value={offre.description}
+                onChange={(e) =>
+                  majOffre(index, { description: e.target.value })
+                }
+                placeholder="Ex. 1 place + support + accès communauté"
+                className={CHAMP_CLS}
+              />
+            </label>
+
+            {ratio !== null ? (
+              <p className="mt-2 font-mono text-small text-fg/55">
+                Acompte minimum calculé :{" "}
+                <span className="text-accent">{ratio} %</span> du tarif.
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 import { BoutonReserver } from "@/components/inscription/BoutonReserver";
 import { BoutonCompleterInscription } from "@/components/paiement/BoutonCompleterInscription";
@@ -9,10 +10,12 @@ import { LogoMarque } from "./LogoMarque";
 import { MenuPleinEcran } from "./MenuPleinEcran";
 
 const ANCRES = [
-  { href: "#methode", label: "Méthode" },
-  { href: "#parcours", label: "Parcours" },
-  { href: "#formateurs", label: "Formateurs" },
-  { href: "#faq", label: "FAQ" },
+  { href: "/", label: "Accueil" },
+  { href: "/#methode", label: "Méthode" },
+  { href: "/programme", label: "Programme" },
+  { href: "/formateurs", label: "Formateurs" },
+  { href: "/blog", label: "Blog" },
+  { href: "/#faq", label: "FAQ" },
 ] as const;
 
 /**
@@ -78,13 +81,13 @@ export function Navbar({
             aria-label="Navigation principale"
             className="flex items-center justify-between gap-6"
           >
-            <a
-              href="#top"
+            <Link
+              href="/"
               className="inline-flex items-center"
-              aria-label="AIDevClassroom, retour en haut"
+              aria-label="AIDevClassroom, retour à l'accueil"
             >
-              <LogoMarque theme="dark" className="h-7 w-auto" />
-            </a>
+              <LogoMarque theme="dark" className="h-6 w-auto" />
+            </Link>
 
             {/* La capsule du centre : sombre, floutée, arrondie. */}
             <ul
@@ -101,10 +104,10 @@ export function Navbar({
                 <li key={href}>
                   <a
                     href={href}
-                    className="block rounded-pill px-5 py-2 text-small font-semibold
+                    className="block rounded-pill px-3.5 py-2 text-small font-semibold
                                text-fg transition-colors duration-[160ms]
                                ease-[cubic-bezier(0.23,1,0.32,1)]
-                               hoverable:hover:bg-fg/15"
+                               hoverable:hover:bg-fg/15 xl:px-4"
                   >
                     {label}
                   </a>

@@ -6,16 +6,26 @@ import { revalidatePath } from "next/cache";
 import { api } from "@/lib/api";
 import { fermeSession, ouvreSession } from "@/lib/admin/session";
 import {
+  approuverPaiement,
   changeStatut,
   changeStatutSprint,
+  creerInscriptionGuichet,
   creerSprint,
+  creerUtilisateur,
+  encaisserGuichet,
+  inscriptionsGuichet,
   modifierContenuSite,
+  modifierDeviseSite,
   modifierSprint,
+  modifierUtilisateur,
   notifierSelectionSprint,
+  paiements,
+  rejeterPaiement,
   reverifie,
   supprimerSprint,
   traduitAdmin,
   type NotificationSprintResult,
+  type PayloadUtilisateur,
 } from "@/lib/admin/api";
 import {
   parseCreationSprint,
@@ -23,7 +33,10 @@ import {
 } from "@/lib/admin/sprint-form";
 import { parseContenuSitePayload } from "@/lib/admin/contenu-form";
 import type {
+  CanalPaiement,
   Connexion,
+  Inscription,
+  Paiement,
   StatutInscription,
   StatutSprint,
 } from "@/lib/admin/types";
@@ -48,6 +61,7 @@ export async function connexion(
     return { erreur: "E-mail et mot de passe sont tous les deux requis." };
   }
 
+  let roleConnecte = "ADMIN";
   try {
     const session = await api<Connexion>("/auth/login", {
       method: "POST",
@@ -55,16 +69,18 @@ export async function connexion(
       cache: "no-store",
     });
 
-    if (session.admin?.role !== "ADMIN") {
-      return { erreur: "Ce compte n'a pas le rôle ADMIN." };
+    const role = session.admin?.role;
+    if (role !== "ADMIN" && role !== "AGENT") {
+      return { erreur: "Ce compte n'a pas accès au back-office." };
     }
+    roleConnecte = role;
 
     await ouvreSession(session.accessToken, session.expiresIn);
   } catch (cause) {
     return { erreur: traduitAdmin(cause) };
   }
 
-  redirect("/admin");
+  redirect(roleConnecte === "AGENT" ? "/admin/guichet" : "/admin");
 }
 
 export async function deconnexion() {
@@ -263,4 +279,174 @@ export async function enregistrerContenuSite(
   revalidatePath("/admin/contenu");
   revalidatePath("/");
   return { succes: "Contenu de la vitrine enregistré." };
+}
+
+export async function sauveDeviseAction(
+  _prec: EtatContenu,
+  donnees: FormData,
+): Promise<EtatContenu> {
+  const currencyLabel = String(donnees.get("currencyLabel") ?? "").trim();
+  const currencyCode = String(donnees.get("currencyCode") ?? "")
+    .trim()
+    .toUpperCase();
+  if (!currencyLabel || currencyLabel.length > 16) {
+    return { erreur: "Libellé de devise requis (1 à 16 caractères)." };
+  }
+  if (currencyCode && !/^[A-Z]{3,10}$/.test(currencyCode)) {
+    return {
+      erreur: "Code devise invalide (3 à 10 lettres, ex. XOF, ECO, EUR).",
+    };
+  }
+  try {
+    await modifierDeviseSite({
+      currencyLabel,
+      currencyCode: currencyCode || undefined,
+    });
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+
+  revalidatePath("/admin/paiements");
+  revalidatePath("/admin/sprints");
+  revalidatePath("/admin/inscriptions");
+  revalidatePath("/admin");
+  revalidatePath("/");
+  return { succes: `Devise mise à jour (${currencyLabel}).` };
+}
+
+export async function approuverPaiementAction(
+  id: number,
+): Promise<{ erreur?: string; succes?: string }> {
+  try {
+    await approuverPaiement(id);
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+  revalidatePath("/admin/paiements");
+  revalidatePath("/admin/inscriptions");
+  revalidatePath("/admin/equipe");
+  revalidatePath("/admin/guichet");
+  revalidatePath("/admin");
+  return { succes: "Encaissement validé et reçu envoyé." };
+}
+
+export async function rejeterPaiementAction(
+  id: number,
+  reason?: string,
+): Promise<{ erreur?: string; succes?: string }> {
+  try {
+    await rejeterPaiement(id, reason);
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+  revalidatePath("/admin/paiements");
+  revalidatePath("/admin/equipe");
+  revalidatePath("/admin/guichet");
+  revalidatePath("/admin");
+  return { succes: "Encaissement rejeté." };
+}
+
+export async function creerUtilisateurAction(
+  payload: PayloadUtilisateur,
+): Promise<{ erreur?: string; succes?: string }> {
+  try {
+    await creerUtilisateur(payload);
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+  revalidatePath("/admin/equipe");
+  return { succes: "Compte enregistré." };
+}
+
+export async function modifierUtilisateurAction(
+  id: number,
+  payload: Partial<PayloadUtilisateur>,
+): Promise<{ erreur?: string; succes?: string }> {
+  try {
+    await modifierUtilisateur(id, payload);
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+  revalidatePath("/admin/equipe");
+  return { succes: "Permissions mises à jour." };
+}
+
+export async function encaissementsAgentAction(
+  collectedById: number,
+): Promise<{ erreur?: string; items?: Paiement[] }> {
+  try {
+    const res = await paiements({ collectedById, limit: 25 });
+    return { items: res.items };
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+}
+
+export async function rechercherInscriptionsGuichetAction(params: {
+  sprintId?: number;
+  q?: string;
+}): Promise<{ erreur?: string; items?: Inscription[] }> {
+  try {
+    const res = await inscriptionsGuichet({
+      sprintId: params.sprintId,
+      q: params.q,
+      limit: 30,
+    });
+    return { items: res.items };
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+}
+
+export async function creerInscriptionGuichetAction(payload: {
+  sprintId: number;
+  offerId?: number;
+  partnerFirstName?: string;
+  partnerLastName?: string;
+  partnerPhone?: string;
+  student: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+  };
+}): Promise<{ erreur?: string; enrollment?: Inscription }> {
+  try {
+    const res = await creerInscriptionGuichet(payload);
+    revalidatePath("/admin/guichet");
+    revalidatePath("/admin/inscriptions");
+    return { enrollment: res.enrollment };
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
+}
+
+export async function encaisserGuichetAction(payload: {
+  enrollmentId: number;
+  amountXof: number;
+  channel: Exclude<CanalPaiement, "PAYSTACK_ONLINE">;
+  externalReference?: string;
+  collectionNote?: string;
+}): Promise<{
+  erreur?: string;
+  reference?: string;
+  status?: string;
+  authorizationUrl?: string | null;
+}> {
+  try {
+    const res = await encaisserGuichet({
+      ...payload,
+      partialTermsAccepted: true,
+    });
+    revalidatePath("/admin/guichet");
+    revalidatePath("/admin/paiements");
+    revalidatePath("/admin");
+    return {
+      reference: res.reference,
+      status: res.status,
+      authorizationUrl: res.authorizationUrl ?? null,
+    };
+  } catch (cause) {
+    return { erreur: traduitAdmin(cause) };
+  }
 }

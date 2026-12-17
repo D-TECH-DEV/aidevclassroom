@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { LinkSquare02Icon, Logout01Icon } from "@hugeicons/core-free-icons";
 
 import { NavigationAdmin } from "@/components/admin/NavigationAdmin";
 import { LogoMarque } from "@/components/layout/LogoMarque";
+import { moiSession, sessionPerdue } from "@/lib/admin/api";
 import { deconnexion } from "../actions";
 
 /**
@@ -13,11 +15,20 @@ import { deconnexion } from "../actions";
  */
 export const dynamic = "force-dynamic";
 
-export default function PanneauLayout({
+export default async function PanneauLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  let role = "AGENT";
+  try {
+    const moi = await moiSession();
+    role = moi.role;
+  } catch (cause) {
+    if (sessionPerdue(cause)) redirect("/admin/connexion?expiree=1");
+    redirect("/admin/connexion");
+  }
+
   return (
     <>
       <header
@@ -26,27 +37,27 @@ export default function PanneauLayout({
       >
         <div
           className="relative mx-auto flex w-full max-w-[90rem] items-center
-                     justify-between gap-3 px-[clamp(1rem,3vw,2.5rem)] py-3.5"
+                     justify-between gap-2 px-4 py-3 sm:px-6"
         >
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <Link
-              href="/admin"
+              href={role === "AGENT" ? "/admin/guichet" : "/admin"}
               className="flex items-center gap-2 whitespace-nowrap"
             >
-              <LogoMarque theme="dark" className="h-5 w-auto xl:h-6" />
+              <LogoMarque theme="dark" className="h-4 w-auto 2xl:h-5" />
             </Link>
             <span
-              className="hidden rounded-pill border border-fg/15 bg-bg/60 px-2.5
-                         py-0.5 font-mono text-[0.7rem] uppercase tracking-[0.15em]
-                         text-fg/55 2xl:inline-block"
+              className="hidden rounded-pill border border-fg/15 bg-bg/60 px-2
+                         py-0.5 font-mono text-[0.68rem] uppercase tracking-[0.15em]
+                         text-fg/55 sm:inline-block"
             >
-              Admin
+              {role === "AGENT" ? "Guichet" : "Admin"}
             </span>
           </div>
 
-          <NavigationAdmin />
+          <NavigationAdmin role={role} />
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Link
               href="/"
               target="_blank"
@@ -54,9 +65,9 @@ export default function PanneauLayout({
               title="Voir la vitrine"
               aria-label="Voir la vitrine"
               className="hidden items-center gap-1.5 rounded-field border
-                         border-fg/15 px-2.5 py-1.5 font-mono text-small
+                         border-fg/15 px-2.5 py-1.5 font-mono text-[0.78rem]
                          text-fg/65 transition-colors hover:border-fg/35
-                         hover:text-fg sm:inline-flex xl:px-3"
+                         hover:text-fg sm:inline-flex"
             >
               <span className="hidden 2xl:inline">Vitrine</span>
               <HugeiconsIcon icon={LinkSquare02Icon} size={14} />
@@ -68,10 +79,9 @@ export default function PanneauLayout({
                 title="Déconnexion"
                 aria-label="Déconnexion"
                 className="inline-flex items-center gap-1.5 rounded-field border
-                           border-fg/20 bg-bg/50 px-2.5 py-1.5 font-mono text-small
+                           border-fg/20 bg-bg/50 px-2.5 py-1.5 font-mono text-[0.78rem]
                            text-fg/75 transition-colors outline-none
-                           hover:border-fg/40 hover:text-fg focus-visible:border-fg
-                           xl:px-3"
+                           hover:border-fg/40 hover:text-fg focus-visible:border-fg"
               >
                 <HugeiconsIcon icon={Logout01Icon} size={14} />
                 <span className="hidden 2xl:inline">Déconnexion</span>

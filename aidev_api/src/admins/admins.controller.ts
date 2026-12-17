@@ -36,7 +36,17 @@ export class AdminsController {
 
   @Post()
   create(@Body() dto: CreateAdminDto) {
-    return this.admins.create(dto.name, dto.email, dto.password);
+    return this.admins.create(dto.name, dto.email, dto.password, {
+      role: dto.role,
+      allSprintsAccess: dto.allSprintsAccess,
+      sprintIds: dto.sprintIds,
+      canCreateEnrollments: dto.canCreateEnrollments,
+      canSearchEnrollments: dto.canSearchEnrollments,
+      canViewSprintEnrollments: dto.canViewSprintEnrollments,
+      canCollectCash: dto.canCollectCash,
+      canCollectMobileMoney: dto.canCollectMobileMoney,
+      canCollectPaystack: dto.canCollectPaystack,
+    });
   }
 
   @Patch(':id')

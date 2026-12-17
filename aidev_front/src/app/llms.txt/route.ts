@@ -56,12 +56,12 @@ export async function GET(): Promise<NextResponse> {
       `- Format : ${edition.format}`,
       `- Lieu : ${lieu}, Côte d'Ivoire`,
       `- Niveau requis : ${edition.niveau !== A_DETERMINER ? edition.niveau : "Bases en développement"}`,
-      `- Tarif Solo : ${edition.prixFCFA.toLocaleString("fr-FR")} FCFA (acompte minimum : ${edition.minimumFCFA.toLocaleString("fr-FR")} FCFA)`,
     );
 
-    if (edition.prixDuoFCFA != null) {
+    for (const o of edition.offres) {
+      const placesTexte = o.places > 1 ? ` (${o.places} places)` : "";
       lignes.push(
-        `- Tarif Duo (2 places) : ${edition.prixDuoFCFA.toLocaleString("fr-FR")} FCFA`,
+        `- Tarif ${o.label}${placesTexte} : ${o.prixFCFA.toLocaleString("fr-FR")} ${contenu.currencyLabel} (acompte minimum : ${o.minimumFCFA.toLocaleString("fr-FR")} ${contenu.currencyLabel})`,
       );
     }
     if (edition.quota != null) {
@@ -84,7 +84,7 @@ export async function GET(): Promise<NextResponse> {
       const statut =
         s.statut === "ACTIVE" ? "Inscriptions ouvertes" : "Prochainement";
       lignes.push(
-        `- **${s.nom}** (${statut}) — ${s.prixFCFA.toLocaleString("fr-FR")} FCFA : ${s.description ?? "Sprint pratique en présentiel."}`,
+        `- **${s.nom}** (${statut}) — ${s.prixFCFA.toLocaleString("fr-FR")} ${contenu.currencyLabel} : ${s.description ?? "Sprint pratique en présentiel."}`,
       );
     }
   }
@@ -107,6 +107,16 @@ export async function GET(): Promise<NextResponse> {
       lignes.push(`### ${q.question.trim()}`, q.answer!.trim(), "");
     }
   }
+
+  lignes.push(
+    "",
+    "## Pages et Ressources",
+    `- Accueil : ${baseUrl}/`,
+    `- Programme complet : ${baseUrl}/programme`,
+    `- Formateurs : ${baseUrl}/formateurs`,
+    `- À propos : ${baseUrl}/a-propos`,
+    `- Blog technique : ${baseUrl}/blog`,
+  );
 
   return new NextResponse(lignes.join("\n"), {
     status: 200,

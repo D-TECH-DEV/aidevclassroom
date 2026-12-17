@@ -10,7 +10,13 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Payment, PaymentStatus, Prisma } from '@prisma/client';
+import {
+  Payment,
+  PaymentChannel,
+  PaymentStatus,
+  PaymentValidationStatus,
+  Prisma,
+} from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { MailService } from '../common/mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -40,6 +46,9 @@ export interface InitializeOptions {
   phone?: string;
   partialTermsAccepted?: boolean;
   callbackUrl?: string;
+  channel?: PaymentChannel;
+  collectedById?: number;
+  collectionNote?: string;
 }
 
 function newReference(): string {
@@ -157,6 +166,12 @@ export class PaymentsService {
             status: true,
           },
         },
+        offer: {
+          select: {
+            minimumPaymentXof: true,
+            label: true,
+          },
+        },
         payments: { select: { status: true, amountXof: true } },
       },
     });
@@ -176,12 +191,14 @@ export class PaymentsService {
       enrollment.totalAmountXof,
       enrollment.payments,
     );
-    // Un dossier DUO utilise son minimum duo quand il est defini.
+    // Une offre personnalisee utilise son propre minimum, sinon repli sur Duo/Solo.
     const enrollmentPlan = enrollment.plan;
     const minimum =
-      enrollmentPlan === 'DUO' && enrollment.sprint.duoMinimumPaymentXof != null
+      (enrollment as { offer?: { minimumPaymentXof?: number } | null }).offer
+        ?.minimumPaymentXof ??
+      (enrollmentPlan === 'DUO' && enrollment.sprint.duoMinimumPaymentXof != null
         ? enrollment.sprint.duoMinimumPaymentXof
-        : enrollment.sprint.minimumPaymentXof;
+        : enrollment.sprint.minimumPaymentXof);
     const err = validatePaymentAmount(amountXof, minimum, remaining);
     if (err) {
       const status =
@@ -277,6 +294,12 @@ export class PaymentsService {
       enrollment.totalAmountXof,
       amountXof,
       currency,
+      {
+        channel: opts?.channel ?? 'PAYSTACK_ONLINE',
+        validationStatus: 'NOT_REQUIRED',
+        collectedById: opts?.collectedById,
+        collectionNote: opts?.collectionNote,
+      },
     );
     if (useCharge && opts?.phone) {
       return this.initializeViaCharge(
@@ -382,6 +405,13 @@ export class PaymentsService {
     totalAmountXof: number,
     amountXof: number,
     currency: string,
+    meta?: {
+      channel?: PaymentChannel;
+      validationStatus?: PaymentValidationStatus;
+      collectedById?: number;
+      externalReference?: string;
+      collectionNote?: string;
+    },
   ): Promise<Payment> {
     for (let attempt = 0; attempt < MAX_REFERENCE_ATTEMPTS; attempt++) {
       const reference = newReference();
@@ -419,6 +449,11 @@ export class PaymentsService {
               currency,
               reference,
               status: 'PENDING',
+              channel: meta?.channel ?? 'PAYSTACK_ONLINE',
+              validationStatus: meta?.validationStatus ?? 'NOT_REQUIRED',
+              collectedById: meta?.collectedById ?? null,
+              externalReference: meta?.externalReference ?? null,
+              collectionNote: meta?.collectionNote ?? null,
             },
           });
         });
@@ -746,6 +781,10 @@ export class PaymentsService {
     const remaining = remainingAmountXof(e.totalAmountXof, e.payments);
     const studentName = `${e.student.firstName} ${e.student.lastName}`.trim();
     const channel = this.extractPaymentChannel(payment.providerResponse);
+    const setting = await this.prisma.siteSetting
+      ?.findUnique({ where: { id: 1 }, select: { currencyLabel: true } })
+      .catch(() => null);
+    const currencyLabel = setting?.currencyLabel?.trim() || 'FCFA';
     return {
       payment,
       data: {
@@ -753,6 +792,7 @@ export class PaymentsService {
         enrollmentId: e.id,
         reference: payment.reference,
         channel,
+        currencyLabel,
         paidAt: payment.paidAt ?? payment.updatedAt,
         studentName,
         studentEmail: e.student.email,
@@ -1072,6 +1112,8 @@ export class PaymentsService {
       enrollmentId?: number;
       sprintId?: number;
       status?: PaymentStatus;
+      validationStatus?: PaymentValidationStatus;
+      collectedById?: number;
       reference?: string;
     } = {},
   ) {
@@ -1087,25 +1129,47 @@ export class PaymentsService {
         ? { enrollment: { sprintId: filters.sprintId } }
         : {}),
       ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.validationStatus
+        ? { validationStatus: filters.validationStatus }
+        : {}),
+      ...(filters.collectedById
+        ? { collectedById: filters.collectedById }
+        : {}),
       ...(refTokens.length > 0
         ? {
-            AND: refTokens.map((token) => ({
-              OR: [
-                { reference: { contains: token, mode: 'insensitive' } },
-                { providerReference: { contains: token, mode: 'insensitive' } },
-                {
-                  enrollment: {
-                    student: {
-                      OR: [
-                        { firstName: { contains: token, mode: 'insensitive' } },
-                        { lastName: { contains: token, mode: 'insensitive' } },
-                        { email: { contains: token, mode: 'insensitive' } },
-                      ],
+            AND: refTokens.map((token) => {
+              const recMatch = token.match(/REC0*(\d+)/i);
+              const recId = recMatch ? Number(recMatch[1]) : NaN;
+              return {
+                OR: [
+                  ...(Number.isInteger(recId) && recId > 0
+                    ? [{ id: recId }]
+                    : []),
+                  { reference: { contains: token, mode: 'insensitive' } },
+                  {
+                    providerReference: { contains: token, mode: 'insensitive' },
+                  },
+                  {
+                    externalReference: { contains: token, mode: 'insensitive' },
+                  },
+                  {
+                    enrollment: {
+                      student: {
+                        OR: [
+                          {
+                            firstName: { contains: token, mode: 'insensitive' },
+                          },
+                          {
+                            lastName: { contains: token, mode: 'insensitive' },
+                          },
+                          { email: { contains: token, mode: 'insensitive' } },
+                        ],
+                      },
                     },
                   },
-                },
-              ],
-            })),
+                ],
+              };
+            }),
           }
         : {}),
     };
@@ -1116,6 +1180,8 @@ export class PaymentsService {
         take,
         orderBy: { createdAt: 'desc' },
         include: {
+          collectedBy: { select: { id: true, name: true, email: true } },
+          validatedBy: { select: { id: true, name: true, email: true } },
           enrollment: {
             include: {
               student: {
@@ -1127,13 +1193,215 @@ export class PaymentsService {
                 },
               },
               sprint: { select: { id: true, name: true, slug: true } },
+              payments: { select: { status: true, amountXof: true } },
             },
           },
         },
       }),
       this.prisma.payment.count({ where }),
     ]);
-    return { items, total, page: Math.floor(skip / take) + 1, limit: take };
+    return {
+      items: items.map((p) => {
+        const remaining = p.enrollment
+          ? remainingAmountXof(
+              p.enrollment.totalAmountXof,
+              p.enrollment.payments ?? [],
+            )
+          : 0;
+        const receiptReference = buildLogicalPaymentReference({
+          paymentId: p.id,
+          sprintName: p.enrollment?.sprint?.name ?? 'FORM',
+          remainingAmountXof: remaining,
+          channel:
+            this.extractPaymentChannel(p.providerResponse) ?? p.channel ?? null,
+        });
+        return { ...p, receiptReference };
+      }),
+      total,
+      page: Math.floor(skip / take) + 1,
+      limit: take,
+    };
+  }
+
+  async createManualCollection(params: {
+    enrollmentId: number;
+    amountXof: number;
+    channel: 'CASH' | 'MOBILE_MONEY_AGENT';
+    collectedById: number;
+    externalReference?: string;
+    collectionNote?: string;
+    partialTermsAccepted?: boolean;
+  }) {
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { id: params.enrollmentId },
+      include: {
+        sprint: true,
+        offer: true,
+        payments: { select: { status: true, amountXof: true } },
+      },
+    });
+    if (!enrollment) {
+      throw new NotFoundException({
+        code: 'ENROLLMENT_NOT_FOUND',
+        message: 'Inscription introuvable.',
+      });
+    }
+    if (enrollment.status === 'CANCELLED') {
+      throw new ConflictException({
+        code: 'ENROLLMENT_CANCELLED',
+        message: 'Inscription annulee.',
+      });
+    }
+    if (params.channel === 'MOBILE_MONEY_AGENT') {
+      const ext = (params.externalReference ?? '').trim();
+      if (!ext) {
+        throw new BadRequestException({
+          code: 'EXTERNAL_REFERENCE_REQUIRED',
+          message:
+            'La reference de transaction Mobile Money est obligatoire.',
+        });
+      }
+    }
+
+    const remaining = remainingAmountXof(
+      enrollment.totalAmountXof,
+      enrollment.payments,
+    );
+    const enrollmentPlan = String(enrollment.plan ?? 'SINGLE').toUpperCase();
+    const minimum =
+      enrollment.offer?.minimumPaymentXof ??
+      (enrollmentPlan === 'DUO' && enrollment.sprint.duoMinimumPaymentXof != null
+        ? enrollment.sprint.duoMinimumPaymentXof
+        : enrollment.sprint.minimumPaymentXof);
+    const err = validatePaymentAmount(params.amountXof, minimum, remaining);
+    if (err) {
+      const status =
+        err === 'PAYMENT_AMOUNT_EXCEEDS_BALANCE' ||
+        err === 'ENROLLMENT_ALREADY_SETTLED'
+          ? 409
+          : 400;
+      const Ex = status === 409 ? ConflictException : BadRequestException;
+      throw new Ex({ code: err, message: AMOUNT_ERROR_MESSAGES[err] });
+    }
+
+    if (params.amountXof < remaining && !enrollment.partialTermsAcceptedAt) {
+      await this.prisma.enrollment.update({
+        where: { id: enrollment.id },
+        data: { partialTermsAcceptedAt: new Date() },
+      });
+    }
+
+    const currency = this.config.get<string>('PAYSTACK_CURRENCY') ?? 'XOF';
+    const payment = await this.createPendingWithRetry(
+      params.enrollmentId,
+      enrollment.totalAmountXof,
+      params.amountXof,
+      currency,
+      {
+        channel: params.channel,
+        validationStatus: 'PENDING_ADMIN',
+        collectedById: params.collectedById,
+        externalReference: params.externalReference?.trim() || undefined,
+        collectionNote: params.collectionNote?.trim() || undefined,
+      },
+    );
+    return this.withBalance(payment);
+  }
+
+  async approveManualPayment(paymentId: number, adminId: number) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT "id" FROM "payments" WHERE "id" = ${paymentId} FOR UPDATE
+      `;
+      const fresh = await tx.payment.findUnique({ where: { id: paymentId } });
+      if (!fresh) {
+        throw new NotFoundException({
+          code: 'PAYMENT_NOT_FOUND',
+          message: 'Paiement introuvable.',
+        });
+      }
+      if (
+        fresh.status !== 'PENDING' ||
+        fresh.validationStatus !== 'PENDING_ADMIN'
+      ) {
+        throw new ConflictException({
+          code: 'PAYMENT_NOT_PENDING_VALIDATION',
+          message: 'Ce paiement ne requiert pas ou plus de validation.',
+        });
+      }
+
+      const done = await tx.payment.update({
+        where: { id: paymentId },
+        data: {
+          status: 'SUCCESS',
+          validationStatus: 'APPROVED',
+          validatedById: adminId,
+          validatedAt: new Date(),
+          paidAt: new Date(),
+        },
+      });
+
+      const parent = await tx.enrollment.findUnique({
+        where: { id: fresh.enrollmentId },
+        include: { payments: { select: { status: true, amountXof: true } } },
+      });
+      if (
+        parent &&
+        parent.status === 'PENDING' &&
+        remainingAmountXof(parent.totalAmountXof, parent.payments) === 0
+      ) {
+        await tx.enrollment.update({
+          where: { id: parent.id },
+          data: { status: 'CONFIRMED' },
+        });
+      }
+      return done;
+    });
+
+    void this.sendReceiptIfNeeded(updated.id, false);
+    return this.withBalance(updated);
+  }
+
+  async rejectManualPayment(
+    paymentId: number,
+    adminId: number,
+    reason?: string,
+  ) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT "id" FROM "payments" WHERE "id" = ${paymentId} FOR UPDATE
+      `;
+      const fresh = await tx.payment.findUnique({ where: { id: paymentId } });
+      if (!fresh) {
+        throw new NotFoundException({
+          code: 'PAYMENT_NOT_FOUND',
+          message: 'Paiement introuvable.',
+        });
+      }
+      if (
+        fresh.status !== 'PENDING' ||
+        fresh.validationStatus !== 'PENDING_ADMIN'
+      ) {
+        throw new ConflictException({
+          code: 'PAYMENT_NOT_PENDING_VALIDATION',
+          message: 'Ce paiement ne requiert pas ou plus de validation.',
+        });
+      }
+
+      return tx.payment.update({
+        where: { id: paymentId },
+        data: {
+          status: 'FAILED',
+          validationStatus: 'REJECTED',
+          validatedById: adminId,
+          validatedAt: new Date(),
+          rejectionReason:
+            reason?.trim() || "Encaissement rejete par l'administrateur.",
+        },
+      });
+    });
+
+    return this.withBalance(updated);
   }
 
   async exportAdmin(
