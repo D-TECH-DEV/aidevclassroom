@@ -556,3 +556,13 @@ Un bloc par composant : à quoi il sert, ses états, ses variantes.
 | Fichier | Écran | État |
 |---------|-------|------|
 | `design/…pen` | | |
+
+## Hero : la pile 3D du parcours
+
+Validée le 2026-12-17. À droite du hero (à partir de `xl`), une plaque par
+étape du programme, la première en bas : maquette, code, admin + chatbot,
+site en ligne. Arêtes aux teintes du dégradé signature, sans ombre, flou ni
+halo. Survol, focus ou appui : la plaque sort de 200 ms et s'allume en vert.
+La pile s'incline de 6° au plus en suivant la souris.
+`prefers-reduced-motion` la fige. Sans WebGL, la liste simple
+(`ModulesProgramme`) revient. Code : `aidev_front/src/components/hero/pile/`.
