@@ -1,17 +1,22 @@
 import "server-only";
 
+import { cache } from "react";
 import { redirect } from "next/navigation";
 
 import { api, ErreurApi, ErreurReseau, type Page } from "@/lib/api";
 import { litSession } from "./session";
 import type {
+  Administrateur,
+  CanalPaiement,
   ContenuSiteAdmin,
   Inscription,
+  OffreSprint,
   Paiement,
   Resume,
   Sprint,
   StatutInscription,
   StatutSprint,
+  StatutValidationPaiement,
 } from "./types";
 
 /**
@@ -65,6 +70,10 @@ export function sessionPerdue(cause: unknown): boolean {
   );
 }
 
+export const moiSession = cache(async (): Promise<Administrateur> => {
+  return apiAdmin<Administrateur>("/auth/me");
+});
+
 /* ── Lectures ────────────────────────────────────────────────────────── */
 
 export function resume() {
@@ -105,6 +114,8 @@ export type FiltresPaiements = {
   page?: number;
   limit?: number;
   statut?: string;
+  validationStatus?: string;
+  collectedById?: number;
   reference?: string;
   sprintId?: number;
 };
@@ -113,11 +124,16 @@ export function paiements({
   page = 1,
   limit = 50,
   statut,
+  validationStatus,
+  collectedById,
   reference,
   sprintId,
 }: FiltresPaiements = {}) {
   const q = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (statut) q.set("status", statut);
+  if (validationStatus) q.set("validationStatus", validationStatus);
+  if (collectedById !== undefined)
+    q.set("collectedById", String(collectedById));
   if (reference) q.set("reference", reference);
   if (sprintId !== undefined) q.set("sprintId", String(sprintId));
   return apiAdmin<Page<Paiement>>(`/admin/payments?${q}`);
@@ -129,10 +145,11 @@ export type NouveauSprint = {
   name: string;
   slug: string;
   description?: string;
-  priceXof: number;
-  minimumPaymentXof: number;
+  priceXof?: number;
+  minimumPaymentXof?: number;
   duoPriceXof?: number | null;
   duoMinimumPaymentXof?: number | null;
+  offers?: OffreSprint[];
   startAt: string;
   endAt: string;
   capacity?: number | null;
@@ -358,6 +375,166 @@ export function reverifie(id: number) {
   });
 }
 
+export function approuverPaiement(id: number) {
+  return apiAdmin<Paiement>(`/admin/payments/${id}/approve`, {
+    method: "POST",
+  });
+}
+
+export function rejeterPaiement(id: number, reason?: string) {
+  return apiAdmin<Paiement>(`/admin/payments/${id}/reject`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+/* ── Équipe & Agents ─────────────────────────────────────────────────── */
+
+export type PayloadUtilisateur = {
+  name: string;
+  email: string;
+  password?: string;
+  role?: "ADMIN" | "AGENT";
+  isActive?: boolean;
+  allSprintsAccess?: boolean;
+  sprintIds?: number[];
+  canCreateEnrollments?: boolean;
+  canSearchEnrollments?: boolean;
+  canViewSprintEnrollments?: boolean;
+  canCollectCash?: boolean;
+  canCollectMobileMoney?: boolean;
+  canCollectPaystack?: boolean;
+};
+
+export function listeUtilisateurs() {
+  return apiAdmin<Administrateur[]>("/admins");
+}
+
+export function detailUtilisateur(id: number) {
+  return apiAdmin<Administrateur>(`/admins/${id}`);
+}
+
+export function creerUtilisateur(donnees: PayloadUtilisateur) {
+  return apiAdmin<Administrateur>("/admins", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(donnees),
+    cache: "no-store",
+  });
+}
+
+export function modifierUtilisateur(
+  id: number,
+  donnees: Partial<PayloadUtilisateur>,
+) {
+  return apiAdmin<Administrateur>(`/admins/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(donnees),
+    cache: "no-store",
+  });
+}
+
+/* ── Guichet Agent ───────────────────────────────────────────────────── */
+
+export type SprintGuichet = Sprint & {
+  seatsTaken: number;
+  seatsRemaining: number | null;
+};
+
+export type ResumeGuichet = {
+  pendingValidationCount: number;
+  pendingValidationXof: number;
+  approvedManualXof: number;
+  paystackSuccessXof: number;
+  rejectedCount: number;
+};
+
+export function sprintsGuichet() {
+  return apiAdmin<SprintGuichet[]>("/agent/sprints");
+}
+
+export function inscriptionsGuichet(
+  filtres: { sprintId?: number; q?: string; page?: number; limit?: number } = {},
+) {
+  const q = new URLSearchParams({
+    page: String(filtres.page ?? 1),
+    limit: String(filtres.limit ?? 30),
+  });
+  if (filtres.sprintId !== undefined) q.set("sprintId", String(filtres.sprintId));
+  if (filtres.q) q.set("q", filtres.q);
+  return apiAdmin<Page<Inscription>>(`/agent/enrollments?${q}`);
+}
+
+export function creerInscriptionGuichet(donnees: {
+  sprintId: number;
+  offerId?: number;
+  plan?: "SINGLE" | "DUO";
+  partnerFirstName?: string;
+  partnerLastName?: string;
+  partnerPhone?: string;
+  student: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+  };
+}) {
+  return apiAdmin<{ enrollment: Inscription }>("/agent/enrollments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(donnees),
+    cache: "no-store",
+  });
+}
+
+export function encaisserGuichet(donnees: {
+  enrollmentId: number;
+  amountXof: number;
+  channel: Exclude<CanalPaiement, "PAYSTACK_ONLINE">;
+  externalReference?: string;
+  collectionNote?: string;
+  provider?: string;
+  phone?: string;
+  partialTermsAccepted?: boolean;
+}) {
+  return apiAdmin<{
+    paymentId?: number;
+    reference: string;
+    status: string;
+    authorizationUrl?: string | null;
+    validationStatus?: StatutValidationPaiement;
+  }>("/agent/payments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(donnees),
+    cache: "no-store",
+  });
+}
+
+export function encaissementsGuichet(
+  filtres: {
+    sprintId?: number;
+    status?: string;
+    validationStatus?: string;
+    page?: number;
+    limit?: number;
+  } = {},
+) {
+  const q = new URLSearchParams({
+    page: String(filtres.page ?? 1),
+    limit: String(filtres.limit ?? 30),
+  });
+  if (filtres.sprintId !== undefined) q.set("sprintId", String(filtres.sprintId));
+  if (filtres.status) q.set("status", filtres.status);
+  if (filtres.validationStatus)
+    q.set("validationStatus", filtres.validationStatus);
+  return apiAdmin<Page<Paiement> & { summary: ResumeGuichet }>(
+    `/agent/payments?${q}`,
+  );
+}
+
 export function contenuSite() {
   return apiAdmin<ContenuSiteAdmin>("/admin/site-content");
 }
@@ -369,6 +546,27 @@ export function modifierContenuSite(donnees: ContenuSiteAdmin) {
     body: JSON.stringify(donnees),
     cache: "no-store",
   });
+}
+
+export function deviseSite() {
+  return apiAdmin<{ currencyLabel: string; currencyCode: string }>(
+    "/admin/site-content/currency",
+  );
+}
+
+export function modifierDeviseSite(donnees: {
+  currencyLabel: string;
+  currencyCode?: string;
+}) {
+  return apiAdmin<{ currencyLabel: string; currencyCode: string }>(
+    "/admin/site-content/currency",
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+      cache: "no-store",
+    },
+  );
 }
 
 /* ── Messages ────────────────────────────────────────────────────────── */
@@ -399,7 +597,7 @@ export function traduitAdmin(cause: unknown): string {
     case "UNAUTHORIZED":
       return "Session expirée. Reconnecte-toi.";
     case "FORBIDDEN":
-      return "Ce compte n'a pas le rôle ADMIN.";
+      return "Accès refusé : permissions insuffisantes pour cette action.";
     case "INVALID_ENROLLMENT_TRANSITION":
       return "Ce changement de statut n'est pas autorisé depuis l'état actuel.";
     case "ENROLLMENT_NOT_SETTLED":

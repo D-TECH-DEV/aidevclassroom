@@ -153,3 +153,17 @@ export class UpdateSiteContentDto {
   @Type(() => UpdateFaqItemDto)
   faqs?: UpdateFaqItemDto[];
 }
+
+export class UpdateCurrencyDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Le libelle de devise est requis (ex: FCFA, ECO).' })
+  @MaxLength(16)
+  currencyLabel!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z]{3,10}$/, {
+    message: 'Le code devise doit contenir 3 a 10 lettres (ex: XOF, ECO, EUR).',
+  })
+  currencyCode?: string;
+}

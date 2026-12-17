@@ -42,11 +42,17 @@ export class EnrollmentsController {
   @Post('enrollments')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   create(@Body() dto: CreateEnrollmentDto) {
-    return this.enrollments.create(dto.sprintId, dto.student, dto.plan, {
-      firstName: dto.partnerFirstName,
-      lastName: dto.partnerLastName,
-      phone: dto.partnerPhone,
-    });
+    return this.enrollments.create(
+      dto.sprintId,
+      dto.student,
+      dto.plan,
+      {
+        firstName: dto.partnerFirstName,
+        lastName: dto.partnerLastName,
+        phone: dto.partnerPhone,
+      },
+      dto.offerId,
+    );
   }
 
   @Post('enrollments/recovery/request')

@@ -23,10 +23,14 @@ import {
   type SelectionEntry,
 } from './sprint-selection.util';
 import {
+  buildLegacySprintOffers,
   buildSprintUpdateData,
   checkSprintAmounts,
+  deriveLegacyAmountsFromOffers,
   normalizeModules,
   normalizeOptionalText,
+  normalizeSprintOffers,
+  type NormalizedSprintOffer,
 } from './sprint-validation.util';
 
 export const SPRINT_TRANSITIONS: Record<SprintStatus, SprintStatus[]> = {
@@ -70,10 +74,20 @@ export class SprintsService {
     name: string;
     slug: string;
     description?: string;
-    priceXof: number;
-    minimumPaymentXof: number;
+    priceXof?: number;
+    minimumPaymentXof?: number;
     duoPriceXof?: number | null;
     duoMinimumPaymentXof?: number | null;
+    offers?: Array<{
+      code?: string;
+      label: string;
+      description?: string | null;
+      seatsCount: number;
+      priceXof: number;
+      minimumPaymentXof: number;
+      isActive?: boolean;
+      sortOrder?: number;
+    }>;
     startAt: string;
     endAt: string;
     capacity?: number;
@@ -84,12 +98,39 @@ export class SprintsService {
     modules?: string[];
     status?: SprintStatus;
   }) {
-    checkSprintAmounts(
-      data.priceXof,
-      data.minimumPaymentXof,
-      data.duoPriceXof,
-      data.duoMinimumPaymentXof,
-    );
+    let offers: NormalizedSprintOffer[];
+    let legacyAmounts: {
+      priceXof: number;
+      minimumPaymentXof: number;
+      duoPriceXof: number | null;
+      duoMinimumPaymentXof: number | null;
+    };
+
+    if (data.offers && data.offers.length > 0) {
+      offers = normalizeSprintOffers(data.offers);
+      legacyAmounts = deriveLegacyAmountsFromOffers(offers);
+    } else {
+      if (data.priceXof == null || data.minimumPaymentXof == null) {
+        throw new BadRequestException({
+          code: 'OFFERS_REQUIRED',
+          message: 'Renseignez au moins une offre ou un tarif Solo.',
+        });
+      }
+      checkSprintAmounts(
+        data.priceXof,
+        data.minimumPaymentXof,
+        data.duoPriceXof,
+        data.duoMinimumPaymentXof,
+      );
+      legacyAmounts = {
+        priceXof: data.priceXof,
+        minimumPaymentXof: data.minimumPaymentXof,
+        duoPriceXof: data.duoPriceXof ?? null,
+        duoMinimumPaymentXof: data.duoMinimumPaymentXof ?? null,
+      };
+      offers = buildLegacySprintOffers(legacyAmounts);
+    }
+
     if (new Date(data.startAt) >= new Date(data.endAt)) {
       throw new BadRequestException({
         code: 'INVALID_DATES',
@@ -102,10 +143,10 @@ export class SprintsService {
           name: data.name.trim(),
           slug: data.slug.trim().toLowerCase(),
           description: data.description,
-          priceXof: data.priceXof,
-          minimumPaymentXof: data.minimumPaymentXof,
-          duoPriceXof: data.duoPriceXof ?? null,
-          duoMinimumPaymentXof: data.duoMinimumPaymentXof ?? null,
+          priceXof: legacyAmounts.priceXof,
+          minimumPaymentXof: legacyAmounts.minimumPaymentXof,
+          duoPriceXof: legacyAmounts.duoPriceXof,
+          duoMinimumPaymentXof: legacyAmounts.duoMinimumPaymentXof,
           startAt: new Date(data.startAt),
           endAt: new Date(data.endAt),
           capacity: data.capacity ?? null,
@@ -115,7 +156,20 @@ export class SprintsService {
           level: normalizeOptionalText(data.level),
           modules: normalizeModules(data.modules) ?? Prisma.JsonNull,
           status: data.status ?? 'DRAFT',
+          offers: {
+            create: offers.map((o, idx) => ({
+              code: o.code,
+              label: o.label,
+              description: o.description,
+              seatsCount: o.seatsCount,
+              priceXof: o.priceXof,
+              minimumPaymentXof: o.minimumPaymentXof,
+              isActive: o.isActive,
+              sortOrder: o.sortOrder ?? idx,
+            })),
+          },
         },
+        include: { offers: { orderBy: { sortOrder: 'asc' } } },
       });
     } catch (e) {
       if (
@@ -131,18 +185,35 @@ export class SprintsService {
     }
   }
 
+  private async closeExpiredActiveSprints(): Promise<void> {
+    if (typeof this.prisma.sprint.updateMany !== 'function') return;
+    await this.prisma.sprint.updateMany({
+      where: { status: SprintStatus.ACTIVE, endAt: { lte: new Date() } },
+      data: { status: SprintStatus.COMPLETED },
+    });
+  }
+
   async listPublic(page = 1, limit = 50) {
+    await this.closeExpiredActiveSprints();
     const take = Math.min(Math.max(limit, 1), 100);
     const skip = (Math.max(page, 1) - 1) * take;
+    const now = new Date();
     const base = await this.listWhere(
       { status: { in: [SprintStatus.ACTIVE, SprintStatus.INACTIVE] } },
       skip,
       take,
+      true,
     );
-    const counts = await this.countMap(base.items);
+    const visibles = base.items.filter(
+      (sprint) =>
+        sprint.status !== SprintStatus.ACTIVE ||
+        !sprint.endAt ||
+        new Date(sprint.endAt) > now,
+    );
+    const counts = await this.countMap(visibles);
     return {
       ...base,
-      items: base.items.map((sprint) => ({
+      items: visibles.map((sprint) => ({
         ...sprint,
         ...counts.get(sprint.id),
       })),
@@ -150,6 +221,7 @@ export class SprintsService {
   }
 
   async listAll(page = 1, limit = 50, status?: SprintStatus) {
+    await this.closeExpiredActiveSprints();
     const take = Math.min(Math.max(limit, 1), 100);
     const skip = (Math.max(page, 1) - 1) * take;
     const base = await this.listWhere(status ? { status } : {}, skip, take);
@@ -167,6 +239,7 @@ export class SprintsService {
     where: Prisma.SprintWhereInput,
     skip: number,
     take: number,
+    onlyActiveOffers = false,
   ) {
     const [items, total] = await Promise.all([
       this.prisma.sprint.findMany({
@@ -174,6 +247,12 @@ export class SprintsService {
         skip,
         take,
         orderBy: { createdAt: 'desc' },
+        include: {
+          offers: {
+            ...(onlyActiveOffers ? { where: { isActive: true } } : {}),
+            orderBy: { sortOrder: 'asc' },
+          },
+        },
       }),
       this.prisma.sprint.count({ where }),
     ]);
@@ -181,8 +260,21 @@ export class SprintsService {
   }
 
   async detailPublic(id: number) {
-    const sprint = await this.prisma.sprint.findUnique({ where: { id } });
-    if (!sprint || sprint.status !== 'ACTIVE') {
+    await this.closeExpiredActiveSprints();
+    const sprint = await this.prisma.sprint.findUnique({
+      where: { id },
+      include: {
+        offers: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
+    });
+    if (
+      !sprint ||
+      sprint.status !== 'ACTIVE' ||
+      (sprint.endAt && new Date(sprint.endAt) <= new Date())
+    ) {
       throw new NotFoundException({
         code: 'SPRINT_NOT_FOUND',
         message: 'Sprint introuvable.',
@@ -193,10 +285,14 @@ export class SprintsService {
   }
 
   async countEnrolled(id: number) {
+    await this.closeExpiredActiveSprints();
     const sprint = await this.prisma.sprint.findUnique({ where: { id } });
     if (
       !sprint ||
-      (sprint.status !== 'ACTIVE' && sprint.status !== 'INACTIVE')
+      (sprint.status !== 'ACTIVE' && sprint.status !== 'INACTIVE') ||
+      (sprint.status === 'ACTIVE' &&
+        sprint.endAt &&
+        new Date(sprint.endAt) <= new Date())
     ) {
       throw new NotFoundException({
         code: 'SPRINT_NOT_FOUND',
@@ -249,6 +345,7 @@ export class SprintsService {
       select: {
         sprintId: true,
         plan: true,
+        seatsCount: true,
         status: true,
         totalAmountXof: true,
         payments: {
@@ -286,7 +383,10 @@ export class SprintsService {
   }
 
   async detail(id: number) {
-    const sprint = await this.prisma.sprint.findUnique({ where: { id } });
+    const sprint = await this.prisma.sprint.findUnique({
+      where: { id },
+      include: { offers: { orderBy: { sortOrder: 'asc' } } },
+    });
     if (!sprint) {
       throw new NotFoundException({
         code: 'SPRINT_NOT_FOUND',
@@ -306,6 +406,17 @@ export class SprintsService {
       minimumPaymentXof: number;
       duoPriceXof: number | null;
       duoMinimumPaymentXof: number | null;
+      offers: Array<{
+        id?: number;
+        code?: string;
+        label: string;
+        description?: string | null;
+        seatsCount: number;
+        priceXof: number;
+        minimumPaymentXof: number;
+        isActive?: boolean;
+        sortOrder?: number;
+      }>;
       startAt: string;
       endAt: string;
       capacity: number | null;
@@ -319,26 +430,51 @@ export class SprintsService {
     }>,
   ) {
     const sprint = await this.detail(id);
-    const priceXof = data.priceXof ?? sprint.priceXof;
-    const minimum = data.minimumPaymentXof ?? sprint.minimumPaymentXof;
-    const duoPrice =
-      data.duoPriceXof !== undefined
-        ? data.duoPriceXof
-        : ((sprint as { duoPriceXof?: number | null }).duoPriceXof ?? null);
-    const duoMinimum =
-      data.duoMinimumPaymentXof !== undefined
-        ? data.duoMinimumPaymentXof
-        : ((sprint as { duoMinimumPaymentXof?: number | null })
-            .duoMinimumPaymentXof ?? null);
-    checkSprintAmounts(priceXof, minimum, duoPrice, duoMinimum);
     const startAt = data.startAt ? new Date(data.startAt) : sprint.startAt;
     const endAt = data.endAt ? new Date(data.endAt) : sprint.endAt;
     if (startAt >= endAt) {
-      throw new BadRequestException({ code: 'INVALID_DATES', message: 'La date de fin doit etre posterieure a la date de debut.' });
+      throw new BadRequestException({
+        code: 'INVALID_DATES',
+        message: 'La date de fin doit etre posterieure a la date de debut.',
+      });
     }
+
+    let normalizedOffers: NormalizedSprintOffer[] | null = null;
+    let effectiveUpdateInput = { ...data };
+
+    if (data.offers !== undefined) {
+      normalizedOffers = normalizeSprintOffers(data.offers);
+      const derived = deriveLegacyAmountsFromOffers(normalizedOffers);
+      effectiveUpdateInput = {
+        ...effectiveUpdateInput,
+        priceXof: derived.priceXof,
+        minimumPaymentXof: derived.minimumPaymentXof,
+        duoPriceXof: derived.duoPriceXof,
+        duoMinimumPaymentXof: derived.duoMinimumPaymentXof,
+      };
+    } else {
+      const priceXof = data.priceXof ?? sprint.priceXof;
+      const minimum = data.minimumPaymentXof ?? sprint.minimumPaymentXof;
+      const duoPrice =
+        data.duoPriceXof !== undefined
+          ? data.duoPriceXof
+          : ((sprint as { duoPriceXof?: number | null }).duoPriceXof ?? null);
+      const duoMinimum =
+        data.duoMinimumPaymentXof !== undefined
+          ? data.duoMinimumPaymentXof
+          : ((sprint as { duoMinimumPaymentXof?: number | null })
+              .duoMinimumPaymentXof ?? null);
+      checkSprintAmounts(priceXof, minimum, duoPrice, duoMinimum);
+    }
+
+    if (normalizedOffers && this.prisma.sprintOffer) {
+      await this.syncSprintOffers(id, normalizedOffers);
+    }
+
     const updated = await this.prisma.sprint.update({
       where: { id },
-      data: buildSprintUpdateData(data, startAt, endAt),
+      data: buildSprintUpdateData(effectiveUpdateInput, startAt, endAt),
+      include: { offers: { orderBy: { sortOrder: 'asc' } } },
     });
 
     const scheduleChanges = this.detectScheduleOrLocationChanges(sprint, updated);
@@ -738,36 +874,171 @@ export class SprintsService {
     return changes;
   }
 
+  private async syncSprintOffers(
+    sprintId: number,
+    offers: NormalizedSprintOffer[],
+  ): Promise<void> {
+    const existing = await this.prisma.sprintOffer.findMany({
+      where: { sprintId },
+      include: { _count: { select: { enrollments: true } } },
+    });
+    const byId = new Map(existing.map((e) => [e.id, e]));
+    const byCode = new Map(existing.map((e) => [e.code, e]));
+    const keptIds = new Set<number>();
+
+    for (const o of offers) {
+      const target =
+        (o.id ? byId.get(o.id) : undefined) ?? byCode.get(o.code);
+      if (target) {
+        keptIds.add(target.id);
+        await this.prisma.sprintOffer.update({
+          where: { id: target.id },
+          data: {
+            code: o.code,
+            label: o.label,
+            description: o.description,
+            seatsCount: o.seatsCount,
+            priceXof: o.priceXof,
+            minimumPaymentXof: o.minimumPaymentXof,
+            isActive: o.isActive,
+            sortOrder: o.sortOrder,
+          },
+        });
+      } else {
+        const created = await this.prisma.sprintOffer.create({
+          data: {
+            sprintId,
+            code: o.code,
+            label: o.label,
+            description: o.description,
+            seatsCount: o.seatsCount,
+            priceXof: o.priceXof,
+            minimumPaymentXof: o.minimumPaymentXof,
+            isActive: o.isActive,
+            sortOrder: o.sortOrder,
+          },
+        });
+        keptIds.add(created.id);
+      }
+    }
+
+    for (const old of existing) {
+      if (keptIds.has(old.id)) continue;
+      if (old._count.enrollments > 0) {
+        await this.prisma.sprintOffer.update({
+          where: { id: old.id },
+          data: { isActive: false },
+        });
+      } else {
+        await this.prisma.sprintOffer.delete({ where: { id: old.id } });
+      }
+    }
+  }
+
   private detectPriceChanges(
-    before: { priceXof: number; duoPriceXof?: number | null },
-    after: { priceXof: number; duoPriceXof?: number | null },
+    before: {
+      priceXof: number;
+      duoPriceXof?: number | null;
+      offers?: Array<{
+        id?: number;
+        code: string;
+        label: string;
+        priceXof: number;
+        isActive: boolean;
+      }>;
+    },
+    after: {
+      priceXof: number;
+      duoPriceXof?: number | null;
+      offers?: Array<{
+        id?: number;
+        code: string;
+        label: string;
+        priceXof: number;
+        isActive: boolean;
+      }>;
+    },
   ): { changes: SprintNotificationChange[]; direction: PriceChangeDirection } {
     const changes: SprintNotificationChange[] = [];
     let hasIncrease = false;
     let hasDecrease = false;
 
-    if (before.priceXof !== after.priceXof) {
-      if (after.priceXof > before.priceXof) hasIncrease = true;
-      else hasDecrease = true;
-      changes.push({
-        label: 'Tarif Solo',
-        oldValue: formatXof(before.priceXof),
-        newValue: formatXof(after.priceXof),
-      });
-    }
-
-    const oldDuo = before.duoPriceXof ?? null;
-    const newDuo = after.duoPriceXof ?? null;
-    if (oldDuo !== newDuo) {
-      if (oldDuo !== null && newDuo !== null) {
-        if (newDuo > oldDuo) hasIncrease = true;
-        else hasDecrease = true;
+    if (
+      Array.isArray(before.offers) &&
+      before.offers.length > 0 &&
+      Array.isArray(after.offers) &&
+      after.offers.length > 0
+    ) {
+      const prevByKey = new Map(
+        before.offers.map((o) => [o.id ? `id:${o.id}` : `code:${o.code}`, o]),
+      );
+      for (const next of after.offers) {
+        const prev =
+          (next.id ? prevByKey.get(`id:${next.id}`) : undefined) ??
+          before.offers.find((o) => o.code === next.code);
+        if (!prev) {
+          if (next.isActive) {
+            changes.push({
+              label: `Nouvelle offre : ${next.label}`,
+              oldValue: 'Non proposée',
+              newValue: formatXof(next.priceXof),
+            });
+          }
+          continue;
+        }
+        if (prev.priceXof !== next.priceXof) {
+          if (next.priceXof > prev.priceXof) hasIncrease = true;
+          else hasDecrease = true;
+          changes.push({
+            label: `Tarif ${next.label}`,
+            oldValue: formatXof(prev.priceXof),
+            newValue: formatXof(next.priceXof),
+          });
+        } else if (prev.isActive && !next.isActive) {
+          changes.push({
+            label: `Offre ${prev.label}`,
+            oldValue: formatXof(prev.priceXof),
+            newValue: 'Désactivée',
+          });
+        }
       }
-      changes.push({
-        label: 'Tarif Duo (2 places)',
-        oldValue: oldDuo !== null ? formatXof(oldDuo) : 'Non proposé',
-        newValue: newDuo !== null ? formatXof(newDuo) : 'Désactivé',
-      });
+      for (const prev of before.offers) {
+        if (!prev.isActive) continue;
+        const stillThere = after.offers.some(
+          (o) => (prev.id && o.id === prev.id) || o.code === prev.code,
+        );
+        if (!stillThere) {
+          changes.push({
+            label: `Offre ${prev.label}`,
+            oldValue: formatXof(prev.priceXof),
+            newValue: 'Supprimée',
+          });
+        }
+      }
+    } else {
+      if (before.priceXof !== after.priceXof) {
+        if (after.priceXof > before.priceXof) hasIncrease = true;
+        else hasDecrease = true;
+        changes.push({
+          label: 'Tarif Solo',
+          oldValue: formatXof(before.priceXof),
+          newValue: formatXof(after.priceXof),
+        });
+      }
+
+      const oldDuo = before.duoPriceXof ?? null;
+      const newDuo = after.duoPriceXof ?? null;
+      if (oldDuo !== newDuo) {
+        if (oldDuo !== null && newDuo !== null) {
+          if (newDuo > oldDuo) hasIncrease = true;
+          else hasDecrease = true;
+        }
+        changes.push({
+          label: 'Tarif Duo (2 places)',
+          oldValue: oldDuo !== null ? formatXof(oldDuo) : 'Non proposé',
+          newValue: newDuo !== null ? formatXof(newDuo) : 'Désactivé',
+        });
+      }
     }
 
     const direction: PriceChangeDirection =

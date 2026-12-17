@@ -15,7 +15,7 @@ import {
   arreteDefilement,
   repartDefilement,
 } from "@/components/motion/defilement";
-import { A_DETERMINER, type Edition } from "@/lib/edition";
+import { A_DETERMINER, formateTarifsEdition, type Edition } from "@/lib/edition";
 import { notifyInscriptionMaj } from "@/lib/usePlacesSprint";
 
 /**
@@ -72,12 +72,14 @@ export function ModaleInscription({
   editions,
   whatsappAffiche = DEFAUT_WHATSAPP_AFFICHE,
   whatsappLien = DEFAUT_WHATSAPP_LIEN,
+  devise = "FCFA",
   children,
 }: {
   /** Tous les sprints ouverts : la modale laisse choisir lequel rejoindre. */
   editions: Edition[];
   whatsappAffiche?: string;
   whatsappLien?: string;
+  devise?: string;
   children: ReactNode;
 }) {
   const dialogue = useRef<HTMLDialogElement>(null);
@@ -119,11 +121,7 @@ export function ModaleInscription({
     notifyInscriptionMaj();
   }, []);
 
-  const prix = edition
-    ? edition.prixDuoFCFA != null
-      ? `Solo ${edition.prixFCFA.toLocaleString("fr-FR")} · Duo ${edition.prixDuoFCFA.toLocaleString("fr-FR")} FCFA`
-      : `${edition.prixFCFA.toLocaleString("fr-FR")} FCFA`
-    : null;
+  const prix = edition ? formateTarifsEdition(edition, devise) : null;
 
   return (
     <ContexteInscription.Provider value={ouvre}>
@@ -215,7 +213,7 @@ export function ModaleInscription({
                       >
                         {editions.map((e) => (
                           <option key={e.id} value={e.id}>
-                            {e.nom} · {e.prixFCFA.toLocaleString("fr-FR")} FCFA
+                            {e.nom} · {e.prixFCFA.toLocaleString("fr-FR")} {devise}
                           </option>
                         ))}
                       </select>
@@ -227,6 +225,7 @@ export function ModaleInscription({
                     key={edition.id}
                     edition={edition}
                     whatsappAffiche={whatsappAffiche}
+                    devise={devise}
                   />
                 </>
               ) : (

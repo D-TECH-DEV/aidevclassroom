@@ -12,6 +12,7 @@ import {
 
 import {
   exigeSession,
+  moiSession,
   resume,
   sessionPerdue,
   traduitAdmin,
@@ -58,6 +59,8 @@ function Attente() {
 
 async function Contenu() {
   await exigeSession();
+  const moi = await moiSession().catch(() => null);
+  if (moi?.role === "AGENT") redirect("/admin/guichet");
 
   let donnees;
   try {

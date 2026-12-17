@@ -16,10 +16,14 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { PaymentStatus } from '@prisma/client';
+import { PaymentStatus, PaymentValidationStatus } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { ExportExcelService } from '../common/excel/export-excel.service';
 import { ExportPdfService } from '../common/export/export-pdf.service';
+import {
+  type AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -111,9 +115,14 @@ export class PaymentsController {
     @Query('enrollmentId') enrollmentId?: string,
     @Query('sprintId') sprintId?: string,
     @Query('status') status?: PaymentStatus,
+    @Query('validationStatus') validationStatus?: PaymentValidationStatus,
+    @Query('collectedById') collectedById?: string,
     @Query('reference') reference?: string,
   ) {
     const parsedSprintId = sprintId ? parseInt(sprintId, 10) : undefined;
+    const parsedCollectorId = collectedById
+      ? parseInt(collectedById, 10)
+      : undefined;
     return this.payments.listAdmin(
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 50,
@@ -121,6 +130,10 @@ export class PaymentsController {
         enrollmentId: enrollmentId ? parseInt(enrollmentId, 10) : undefined,
         sprintId: Number.isFinite(parsedSprintId) ? parsedSprintId : undefined,
         status,
+        validationStatus,
+        collectedById: Number.isFinite(parsedCollectorId)
+          ? parsedCollectorId
+          : undefined,
         reference,
       },
     );
@@ -189,6 +202,29 @@ export class PaymentsController {
   @ApiBearerAuth('jwt')
   recheck(@Param('id', ParseIntPipe) id: number) {
     return this.payments.recheck(id);
+  }
+
+  @Post('admin/payments/:id/approve')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('jwt')
+  approve(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.payments.approveManualPayment(id, user.id);
+  }
+
+  @Post('admin/payments/:id/reject')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('jwt')
+  reject(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { reason?: string },
+  ) {
+    return this.payments.rejectManualPayment(id, user.id, body?.reason);
   }
 }
 

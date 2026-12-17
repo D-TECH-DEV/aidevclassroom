@@ -1,7 +1,7 @@
 import { BoutonReserver } from "@/components/inscription/BoutonReserver";
 import { EtiquetteSection } from "@/components/ui/EtiquetteSection";
 import { Reveal } from "@/components/motion/Reveal";
-import { A_DETERMINER, type Edition } from "@/lib/edition";
+import { A_DETERMINER, formateTarifsEdition, type Edition } from "@/lib/edition";
 
 /**
  * Section — le parcours.
@@ -21,9 +21,11 @@ const A_COMPLETER = "[À COMPLÉTER]";
 function CarteSprint({
   numero,
   sprint,
+  devise = "FCFA",
 }: {
   numero: string;
   sprint: Edition;
+  devise?: string;
 }) {
   const date = new Intl.DateTimeFormat("fr-FR", {
     day: "numeric",
@@ -31,10 +33,7 @@ function CarteSprint({
     year: "numeric",
   }).format(new Date(sprint.dateDebut));
 
-  const prix =
-    sprint.prixDuoFCFA != null
-      ? `Solo ${sprint.prixFCFA.toLocaleString("fr-FR")} · Duo ${sprint.prixDuoFCFA.toLocaleString("fr-FR")} FCFA`
-      : `${sprint.prixFCFA.toLocaleString("fr-FR")} FCFA`;
+  const prix = formateTarifsEdition(sprint, devise);
   const ligneFait = `${date} · ${prix}`;
 
   // Une session annoncée, pas encore ouverte : le creux de l'ancien
@@ -110,7 +109,13 @@ function CarteSprint({
   );
 }
 
-export function Parcours({ sprints }: { sprints: Edition[] }) {
+export function Parcours({
+  sprints,
+  devise = "FCFA",
+}: {
+  sprints: Edition[];
+  devise?: string;
+}) {
   return (
     <section id="parcours" className="relative py-[clamp(4rem,12svh,9rem)]">
       <Reveal className="shell">
@@ -131,6 +136,7 @@ export function Parcours({ sprints }: { sprints: Edition[] }) {
                 key={sprint.id}
                 numero={`#${i + 1}`}
                 sprint={sprint}
+                devise={devise}
               />
             ))}
           </ul>

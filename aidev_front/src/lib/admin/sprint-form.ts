@@ -1,4 +1,72 @@
 import type { NouveauSprint, SprintModifie } from "@/lib/admin/api";
+import type { OffreSprint } from "@/lib/admin/types";
+
+function litOffresJson(
+  donnees: FormData,
+): { offers: OffreSprint[] } | { erreur: string } | null {
+  const brut = String(donnees.get("offresJson") ?? "").trim();
+  if (!brut) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(brut);
+  } catch {
+    return { erreur: "Format des offres invalide." };
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return { erreur: "Au moins une offre de formation est requise." };
+  }
+  const offers: OffreSprint[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const item = parsed[i] as Record<string, unknown>;
+    const label = String(item.label ?? "").trim();
+    const seatsCount = Number(item.seatsCount);
+    const priceXof = Number(item.priceXof);
+    const minimumPaymentXof = Number(item.minimumPaymentXof);
+    const description = String(item.description ?? "").trim();
+    const isActive = item.isActive !== false;
+    if (!label) {
+      return { erreur: `Le nom de l'offre #${i + 1} est requis.` };
+    }
+    if (!Number.isInteger(seatsCount) || seatsCount < 1 || seatsCount > 20) {
+      return {
+        erreur: `Le nombre de places de "${label}" doit être entre 1 et 20.`,
+      };
+    }
+    if (!Number.isInteger(priceXof) || priceXof <= 0) {
+      return {
+        erreur: `Le prix de "${label}" doit être un entier positif en FCFA.`,
+      };
+    }
+    if (
+      !Number.isInteger(minimumPaymentXof) ||
+      minimumPaymentXof < 1 ||
+      minimumPaymentXof > priceXof
+    ) {
+      return {
+        erreur: `Le versement minimum de "${label}" ne peut pas dépasser son prix.`,
+      };
+    }
+    offers.push({
+      ...(typeof item.id === "number" && Number.isInteger(item.id) && item.id > 0
+        ? { id: item.id }
+        : {}),
+      ...(typeof item.code === "string" && item.code.trim()
+        ? { code: item.code.trim() }
+        : {}),
+      label,
+      description: description || null,
+      seatsCount,
+      priceXof,
+      minimumPaymentXof,
+      isActive,
+      sortOrder: i,
+    });
+  }
+  if (!offers.some((o) => o.isActive !== false)) {
+    return { erreur: "Au moins une offre active est requise." };
+  }
+  return { offers };
+}
 
 const SLUG_OK = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -85,8 +153,6 @@ export function parseCreationSprint(
   const name = String(donnees.get("nom") ?? "").trim();
   const slug = String(donnees.get("slug") ?? "").trim().toLowerCase();
   const description = String(donnees.get("description") ?? "").trim();
-  const priceXof = Number(donnees.get("prix"));
-  const minimumPaymentXof = Number(donnees.get("minimum"));
   const brutDebut = String(donnees.get("debut") ?? "");
   const brutFin = String(donnees.get("fin") ?? "");
   const brutCapacite = String(donnees.get("capacite") ?? "").trim();
@@ -99,18 +165,35 @@ export function parseCreationSprint(
         "Slug invalide : lettres minuscules, chiffres et tirets uniquement.",
     };
   }
-  if (!Number.isInteger(priceXof) || priceXof <= 0) {
-    return { erreur: "Le prix doit être un entier positif en FCFA." };
-  }
-  if (!Number.isInteger(minimumPaymentXof) || minimumPaymentXof < 1) {
-    return { erreur: "Le versement minimum doit être au moins 1 FCFA." };
-  }
-  if (minimumPaymentXof > priceXof) {
-    return { erreur: "Le versement minimum ne peut pas dépasser le prix." };
+
+  const offresParsees = litOffresJson(donnees);
+  if (offresParsees && "erreur" in offresParsees) {
+    return { erreur: offresParsees.erreur };
   }
 
-  const duo = litPrixDuo(donnees);
-  if ("erreur" in duo) return { erreur: duo.erreur };
+  let priceXof: number | undefined;
+  let minimumPaymentXof: number | undefined;
+  let duoPriceXof: number | null | undefined;
+  let duoMinimumPaymentXof: number | null | undefined;
+
+  if (!offresParsees) {
+    priceXof = Number(donnees.get("prix"));
+    minimumPaymentXof = Number(donnees.get("minimum"));
+    if (!Number.isInteger(priceXof) || priceXof <= 0) {
+      return { erreur: "Le prix doit être un entier positif en FCFA." };
+    }
+    if (!Number.isInteger(minimumPaymentXof) || minimumPaymentXof < 1) {
+      return { erreur: "Le versement minimum doit être au moins 1 FCFA." };
+    }
+    if (minimumPaymentXof > priceXof) {
+      return { erreur: "Le versement minimum ne peut pas dépasser le prix." };
+    }
+
+    const duo = litPrixDuo(donnees);
+    if ("erreur" in duo) return { erreur: duo.erreur };
+    duoPriceXof = duo.duoPriceXof;
+    duoMinimumPaymentXof = duo.duoMinimumPaymentXof;
+  }
 
   const startAt = versIso(brutDebut);
   const endAt = versIso(brutFin);
@@ -138,10 +221,14 @@ export function parseCreationSprint(
       name,
       slug,
       description: description || undefined,
-      priceXof,
-      minimumPaymentXof,
-      duoPriceXof: duo.duoPriceXof,
-      duoMinimumPaymentXof: duo.duoMinimumPaymentXof,
+      ...(offresParsees
+        ? { offers: offresParsees.offers }
+        : {
+            priceXof,
+            minimumPaymentXof,
+            duoPriceXof,
+            duoMinimumPaymentXof,
+          }),
       startAt,
       endAt,
       capacity,
@@ -167,34 +254,42 @@ export function parseModificationSprint(
   if (!name) return { erreur: "Le nom du sprint est requis." };
 
   const patch: SprintModifie = { name, description };
-  const prix = String(donnees.get("prix") ?? "").trim();
-  if (prix) {
-    const priceXof = Number(prix);
-    if (!Number.isInteger(priceXof) || priceXof <= 0) {
-      return { erreur: "Le prix doit être un entier positif en FCFA." };
-    }
-    patch.priceXof = priceXof;
+  const offresParsees = litOffresJson(donnees);
+  if (offresParsees && "erreur" in offresParsees) {
+    return { erreur: offresParsees.erreur };
   }
-  const minimum = String(donnees.get("minimum") ?? "").trim();
-  if (minimum) {
-    const minimumPaymentXof = Number(minimum);
-    if (!Number.isInteger(minimumPaymentXof) || minimumPaymentXof < 1) {
-      return { erreur: "Le versement minimum doit être au moins 1 FCFA." };
+  if (offresParsees) {
+    patch.offers = offresParsees.offers;
+  } else {
+    const prix = String(donnees.get("prix") ?? "").trim();
+    if (prix) {
+      const priceXof = Number(prix);
+      if (!Number.isInteger(priceXof) || priceXof <= 0) {
+        return { erreur: "Le prix doit être un entier positif en FCFA." };
+      }
+      patch.priceXof = priceXof;
     }
-    patch.minimumPaymentXof = minimumPaymentXof;
-  }
-  const duo = litPrixDuo(donnees);
-  if ("erreur" in duo) return { erreur: duo.erreur };
+    const minimum = String(donnees.get("minimum") ?? "").trim();
+    if (minimum) {
+      const minimumPaymentXof = Number(minimum);
+      if (!Number.isInteger(minimumPaymentXof) || minimumPaymentXof < 1) {
+        return { erreur: "Le versement minimum doit être au moins 1 FCFA." };
+      }
+      patch.minimumPaymentXof = minimumPaymentXof;
+    }
+    const duo = litPrixDuo(donnees);
+    if ("erreur" in duo) return { erreur: duo.erreur };
 
-  const veutDuo =
-    String(donnees.get("prixDuo") ?? "").trim().length > 0 ||
-    String(donnees.get("minimumDuo") ?? "").trim().length > 0;
-  if (veutDuo) {
-    patch.duoPriceXof = duo.duoPriceXof;
-    patch.duoMinimumPaymentXof = duo.duoMinimumPaymentXof;
-  } else if (donnees.get("retirerDuo") === "oui") {
-    patch.duoPriceXof = null;
-    patch.duoMinimumPaymentXof = null;
+    const veutDuo =
+      String(donnees.get("prixDuo") ?? "").trim().length > 0 ||
+      String(donnees.get("minimumDuo") ?? "").trim().length > 0;
+    if (veutDuo) {
+      patch.duoPriceXof = duo.duoPriceXof;
+      patch.duoMinimumPaymentXof = duo.duoMinimumPaymentXof;
+    } else if (donnees.get("retirerDuo") === "oui") {
+      patch.duoPriceXof = null;
+      patch.duoMinimumPaymentXof = null;
+    }
   }
 
   const debut = String(donnees.get("debut") ?? "").trim();

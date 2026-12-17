@@ -18,6 +18,7 @@ export interface EnrollablePayment {
 
 export interface EnrollableRow {
   plan?: string | null;
+  seatsCount?: number | null;
   status: string;
   totalAmountXof?: number | null;
   payments: EnrollablePayment[];
@@ -81,7 +82,11 @@ export function countEnrolled(
     if (!isEnrolled(row, minimumPaymentXof, duoMinimumPaymentXof)) continue;
     enrolledCount += 1;
     enrolledSeats +=
-      String(row.plan ?? 'SINGLE').toUpperCase() === 'DUO' ? 2 : 1;
+      typeof row.seatsCount === 'number' && row.seatsCount >= 1
+        ? row.seatsCount
+        : String(row.plan ?? 'SINGLE').toUpperCase() === 'DUO'
+          ? 2
+          : 1;
   }
   return { enrolledCount, enrolledSeats };
 }
