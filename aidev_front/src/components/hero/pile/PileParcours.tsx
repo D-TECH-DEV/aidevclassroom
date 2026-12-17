@@ -8,9 +8,8 @@ import type { Pile } from "./scene";
 /**
  * Le parcours en 3D : « ton site se construit, couche par couche ».
  *
- * Une plaque par étape, la première en bas. Les titres restent du vrai
- * texte, posés à la hauteur de leur plaque. La liste est ordonnée 1 → n
- * dans le HTML ; seule la position à l'écran monte.
+ * Une plaque par étape, la première en haut (lecture 1 → n de haut en bas).
+ * Les titres restent du vrai texte, posés à la hauteur de leur plaque.
  *
  * Visible à partir de `xl`, comme la liste qu'elle remplace. Three.js
  * n'est chargé qu'à cette largeur. Sans WebGL, la liste revient.

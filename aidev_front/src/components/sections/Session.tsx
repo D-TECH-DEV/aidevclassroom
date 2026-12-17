@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { BoutonReserver } from "@/components/inscription/BoutonReserver";
 import { EtiquetteSection } from "@/components/ui/EtiquetteSection";
-import { A_DETERMINER, type Edition } from "@/lib/edition";
+import { A_DETERMINER, formateTarifsEdition, type Edition } from "@/lib/edition";
 import { Reveal } from "@/components/motion/Reveal";
 
 /**
@@ -51,10 +51,12 @@ export function Session({
   edition,
   whatsappAffiche = DEFAUT_WHATSAPP_AFFICHE,
   whatsappLien = DEFAUT_WHATSAPP_LIEN,
+  devise = "FCFA",
 }: {
   edition: Edition | null;
   whatsappAffiche?: string;
   whatsappLien?: string;
+  devise?: string;
 }) {
   if (!edition) {
     return (
@@ -106,10 +108,7 @@ export function Session({
     year: "numeric",
   }).format(new Date(edition.dateDebut));
 
-  const prix =
-    edition.prixDuoFCFA != null
-      ? `Solo ${edition.prixFCFA.toLocaleString("fr-FR")} · Duo ${edition.prixDuoFCFA.toLocaleString("fr-FR")} FCFA`
-      : `${edition.prixFCFA.toLocaleString("fr-FR")} FCFA`;
+  const prix = formateTarifsEdition(edition, devise);
 
   return (
     <section

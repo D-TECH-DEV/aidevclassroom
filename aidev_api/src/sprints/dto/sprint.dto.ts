@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -9,10 +10,56 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { SprintStatus } from '@prisma/client';
+
+export class SprintOfferInputDto {
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  id?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  code?: string;
+
+  @IsString()
+  @IsNotEmpty({ message: "Le nom de l'offre est requis." })
+  @MaxLength(80)
+  label!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string | null;
+
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  seatsCount!: number;
+
+  @IsInt()
+  @IsPositive({ message: "Le prix de l'offre doit etre positif." })
+  priceXof!: number;
+
+  @IsInt()
+  @Min(1)
+  minimumPaymentXof!: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+}
 
 export class CreateSprintDto {
   @IsString()
@@ -29,13 +76,15 @@ export class CreateSprintDto {
   @IsString()
   description?: string;
 
+  @IsOptional()
   @IsInt()
   @IsPositive({ message: 'Le prix doit etre un entier positif.' })
-  priceXof!: number;
+  priceXof?: number;
 
+  @IsOptional()
   @IsInt()
   @Min(1)
-  minimumPaymentXof!: number;
+  minimumPaymentXof?: number;
 
   @IsOptional()
   @IsInt()
@@ -46,6 +95,13 @@ export class CreateSprintDto {
   @IsInt()
   @Min(1)
   duoMinimumPaymentXof?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => SprintOfferInputDto)
+  offers?: SprintOfferInputDto[];
 
   @IsDateString()
   startAt!: string;
@@ -119,6 +175,13 @@ export class UpdateSprintDto {
   @IsInt()
   @Min(1)
   duoMinimumPaymentXof?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => SprintOfferInputDto)
+  offers?: SprintOfferInputDto[];
 
   @IsOptional()
   @IsDateString()

@@ -341,9 +341,11 @@ function traduit(erreur: ErreurApi, whatsappAffiche: string): Erreurs {
 export function FormulaireInscription({
   edition,
   whatsappAffiche = DEFAUT_WHATSAPP_AFFICHE,
+  devise = "FCFA",
 }: {
   edition: Edition;
   whatsappAffiche?: string;
+  devise?: string;
 }) {
   const [valeurs, setValeurs] = useState(VIDE);
   const [indicatifTel, setIndicatifTel] = useState("+225");
@@ -351,17 +353,14 @@ export function FormulaireInscription({
   const [erreurs, setErreurs] = useState<Erreurs>({});
   const [etapeForm, setEtapeForm] = useState<1 | 2>(1);
   const [etat, setEtat] = useState<Etat>("repos");
-  // Le forfait choisi : solo, ou duo quand le sprint le propose.
-  const duoPropose = edition.prixDuoFCFA != null;
-  const [forfait, setForfait] = useState<Forfait>("SINGLE");
-  const prixActif =
-    forfait === "DUO" && edition.prixDuoFCFA != null
-      ? edition.prixDuoFCFA
-      : edition.prixFCFA;
-  const minimumActif =
-    forfait === "DUO" && edition.prixDuoFCFA != null
-      ? (edition.minimumDuoFCFA ?? edition.minimumFCFA)
-      : edition.minimumFCFA;
+  // Offre choisie parmi les offres actives du sprint.
+  const offres = edition.offres;
+  const [offreIndex, setOffreIndex] = useState(0);
+  const offreActive = offres[offreIndex] ?? offres[0];
+  const forfait: Forfait = offreActive && offreActive.places === 2 ? "DUO" : "SINGLE";
+  const exigeAccompagnant = (offreActive?.places ?? 1) >= 2;
+  const prixActif = offreActive?.prixFCFA ?? edition.prixFCFA;
+  const minimumActif = offreActive?.minimumFCFA ?? edition.minimumFCFA;
   const [montantChoisi, setMontantChoisi] = useState<number>(prixActif);
   const [conditionsPartielles, setConditionsPartielles] = useState(false);
   const estPartielForm =
@@ -459,7 +458,12 @@ export function FormulaireInscription({
     evenement.preventDefault();
     if (etat === "envoi") return;
 
-    const trouvees = verifie(valeurs, forfait, indicatifTel, indicatifBinome);
+    const trouvees = verifie(
+      valeurs,
+      exigeAccompagnant ? "DUO" : "SINGLE",
+      indicatifTel,
+      indicatifBinome,
+    );
     if (Object.keys(trouvees).length > 0) {
       setErreurs(trouvees);
       return;
@@ -475,8 +479,9 @@ export function FormulaireInscription({
           method: "POST",
           body: JSON.stringify({
             sprintId: edition.id,
+            ...(offreActive?.id != null ? { offerId: offreActive.id } : {}),
             plan: forfait,
-            ...(forfait === "DUO"
+            ...(exigeAccompagnant
               ? {
                   partnerFirstName: valeurs.binomePrenom.trim(),
                   partnerLastName: valeurs.binomeNom.trim(),
@@ -506,20 +511,14 @@ export function FormulaireInscription({
         email: valeurs.email.trim().toLowerCase(),
         forfait: planServeur,
         binome:
-          planServeur === "DUO"
+          exigeAccompagnant
             ? `${valeurs.binomePrenom.trim()} ${valeurs.binomeNom.trim()}`.trim()
             : undefined,
         // Le total figé par le serveur fait foi, pas le prix du
         // catalogue (qui a pu changer entre-temps). Repli sur le
         // catalogue si la réponse ne porte pas le sprint.
         totalXof: enrollment.totalAmountXof,
-        minimumXof:
-          planServeur === "DUO"
-            ? (enrollment.sprint?.duoMinimumPaymentXof ??
-              edition.minimumDuoFCFA ??
-              enrollment.sprint?.minimumPaymentXof ??
-              edition.minimumFCFA)
-            : (enrollment.sprint?.minimumPaymentXof ?? edition.minimumFCFA),
+        minimumXof: minimumActif,
         telephone: valeurs.telephone,
       });
       // Les valeurs sont conservées : « Précédent » depuis le parcours de
@@ -808,7 +807,12 @@ export function FormulaireInscription({
   }
 
   function passeEtape2() {
-    const trouvees = verifie(valeurs, forfait, indicatifTel, indicatifBinome);
+    const trouvees = verifie(
+      valeurs,
+      exigeAccompagnant ? "DUO" : "SINGLE",
+      indicatifTel,
+      indicatifBinome,
+    );
     setErreurs(trouvees);
     if (Object.keys(trouvees).length === 0) {
       setEtapeForm(2);
@@ -847,48 +851,47 @@ export function FormulaireInscription({
 
       {etapeForm === 1 ? (
         <>
-      {/* Le forfait : solo, ou duo (2 places) quand le sprint le propose.
-          Le prix duo est figé côté serveur à la réservation. */}
-      {duoPropose ? (
-        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Forfait">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={forfait === "SINGLE"}
-            onClick={() => {
-              setForfait("SINGLE");
-              setMontantChoisi((m) =>
-                m >= prixActif ? edition.prixFCFA : edition.minimumFCFA,
-              );
-            }}
-            className={`rounded-card border px-4 py-3 text-left transition-colors duration-[160ms] ${
-              forfait === "SINGLE" ? "border-accent/60 bg-surface" : "border-fg/15"
-            }`}
-          >
-            <span className="block text-body font-bold">Solo — 1 place</span>
-            <span className="mt-1 block font-mono text-small text-fg/60">
-              {edition.prixFCFA.toLocaleString("fr-FR")} FCFA
-            </span>
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={forfait === "DUO"}
-            onClick={() => {
-              setForfait("DUO");
-              const duoPrix = edition.prixDuoFCFA ?? edition.prixFCFA;
-              const duoMin = edition.minimumDuoFCFA ?? edition.minimumFCFA;
-              setMontantChoisi((m) => (m >= prixActif ? duoPrix : duoMin));
-            }}
-            className={`rounded-card border px-4 py-3 text-left transition-colors duration-[160ms] ${
-              forfait === "DUO" ? "border-accent/60 bg-surface" : "border-fg/15"
-            }`}
-          >
-            <span className="block text-body font-bold">Duo — 2 places</span>
-            <span className="mt-1 block font-mono text-small text-fg/60">
-              {(edition.prixDuoFCFA ?? 0).toLocaleString("fr-FR")} FCFA
-            </span>
-          </button>
+      {/* Offres personnalisées du sprint (Solo, Duo, VIP, Étudiant, Groupe...) */}
+      {offres.length > 1 ? (
+        <div
+          className="grid gap-3 sm:grid-cols-2"
+          role="radiogroup"
+          aria-label="Offre de formation"
+        >
+          {offres.map((o, idx) => {
+            const selectionnee = idx === offreIndex;
+            return (
+              <button
+                key={o.id ?? `${o.code}-${idx}`}
+                type="button"
+                role="radio"
+                aria-checked={selectionnee}
+                onClick={() => {
+                  setOffreIndex(idx);
+                  setMontantChoisi((m) =>
+                    m >= prixActif ? o.prixFCFA : o.minimumFCFA,
+                  );
+                }}
+                className={`rounded-card border px-4 py-3 text-left transition-colors duration-[160ms] ${
+                  selectionnee
+                    ? "border-accent/60 bg-surface"
+                    : "border-fg/15"
+                }`}
+              >
+                <span className="block text-body font-bold">
+                  {o.label} — {o.places} {o.places > 1 ? "places" : "place"}
+                </span>
+                <span className="mt-1 block font-mono text-small text-fg/60">
+                  {o.prixFCFA.toLocaleString("fr-FR")} {devise}
+                </span>
+                {o.description ? (
+                  <span className="mt-1 block text-xs text-fg/55">
+                    {o.description}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -922,13 +925,17 @@ export function FormulaireInscription({
         />
       </div>
 
-      {/* Le binôme : seulement en duo, une place chacun sous un seul dossier. */}
-      {forfait === "DUO" ? (
+      {/* Accompagnant / contact groupe : dès que l'offre inclut 2 places ou plus. */}
+      {exigeAccompagnant ? (
         <>
         <div className="grid gap-[clamp(1rem,2.5svh,1.5rem)] sm:grid-cols-2">
           <Champ
             nom="binomePrenom"
-            etiquette="Prénom du binôme"
+            etiquette={
+              offreActive?.places === 2
+                ? "Prénom du binôme"
+                : "Prénom de l'accompagnant"
+            }
             valeur={valeurs.binomePrenom}
             onChange={ecrit("binomePrenom")}
             erreur={erreurs.binomePrenom}
@@ -1102,7 +1109,9 @@ export function FormulaireInscription({
             <strong className="text-fg">
               {valeurs.prenom.trim()} {valeurs.nom.trim()}
             </strong>{" "}
-            · {edition.nom} ({forfait === "DUO" ? "Duo · 2 places" : "Solo · 1 place"})
+            · {edition.nom} ({offreActive?.label ?? "Solo"} ·{" "}
+            {offreActive?.places ?? 1}{" "}
+            {(offreActive?.places ?? 1) > 1 ? "places" : "place"})
           </div>
 
           {minimumActif < prixActif ? (

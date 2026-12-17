@@ -25,6 +25,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
+      include: { sprintScopes: { select: { sprintId: true } } },
     });
     if (
       !user ||
@@ -43,6 +44,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       name: user.name,
       role: user.role,
       isActive: user.isActive,
+      allSprintsAccess: user.allSprintsAccess,
+      canCreateEnrollments: user.canCreateEnrollments,
+      canSearchEnrollments: user.canSearchEnrollments,
+      canViewSprintEnrollments: user.canViewSprintEnrollments,
+      canCollectCash: user.canCollectCash,
+      canCollectMobileMoney: user.canCollectMobileMoney,
+      canCollectPaystack: user.canCollectPaystack,
+      allowedSprintIds: (user.sprintScopes ?? []).map((s) => s.sprintId),
     };
   }
 }

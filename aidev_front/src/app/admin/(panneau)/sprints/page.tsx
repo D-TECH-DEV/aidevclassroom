@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import {
   exigeSession,
+  moiSession,
   notificationsSprints,
   sessionPerdue,
   sprints,
@@ -84,6 +85,8 @@ function premier(valeur: string | string[] | undefined): string | undefined {
 
 async function Contenu({ searchParams }: Params) {
   await exigeSession();
+  const moi = await moiSession().catch(() => null);
+  if (moi?.role === "AGENT") redirect("/admin/guichet");
 
   const params = await searchParams;
   const vue = premier(params.vue);

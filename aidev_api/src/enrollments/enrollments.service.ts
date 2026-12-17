@@ -52,6 +52,8 @@ export class EnrollmentsService {
     },
     planInput?: string,
     partnerInput?: { firstName?: string; lastName?: string; phone?: string },
+    offerIdInput?: number,
+    createdById?: number,
   ) {
     const sprint = await this.prisma.sprint.findUnique({
       where: { id: sprintId },
@@ -62,19 +64,98 @@ export class EnrollmentsService {
     if (sprint.status !== 'ACTIVE') {
       throw new UnprocessableEntityException({ code: 'SPRINT_NOT_ACTIVE', message: "Ce Sprint n'accepte pas de nouvelles inscriptions." });
     }
-    const plan = (planInput ?? 'SINGLE').toUpperCase();
-    if (plan !== 'SINGLE' && plan !== 'DUO') {
-      throw new BadRequestException({ code: 'INVALID_PLAN', message: 'Forfait inconnu : SINGLE ou DUO.' });
+    if (sprint.endAt && new Date(sprint.endAt) <= new Date()) {
+      throw new UnprocessableEntityException({
+        code: 'SPRINT_ENDED',
+        message: "Ce Sprint est termine et n'accepte plus de nouvelles inscriptions.",
+      });
     }
-    const sprintDuo = sprint as typeof sprint & { duoPriceXof?: number | null };
-    if (plan === 'DUO' && sprintDuo.duoPriceXof == null) {
-      throw new UnprocessableEntityException({ code: 'DUO_NOT_AVAILABLE', message: 'Le forfait duo est indisponible pour ce Sprint.' });
+
+    let selectedOffer: {
+      id: number;
+      code: string;
+      label: string;
+      seatsCount: number;
+      priceXof: number;
+      isActive: boolean;
+    } | null = null;
+
+    if (this.prisma.sprintOffer) {
+      if (offerIdInput != null) {
+        const found = await this.prisma.sprintOffer.findFirst({
+          where: { id: offerIdInput, sprintId },
+        });
+        if (!found) {
+          throw new BadRequestException({
+            code: 'INVALID_OFFER',
+            message: 'Offre de formation introuvable pour ce Sprint.',
+          });
+        }
+        if (!found.isActive) {
+          throw new UnprocessableEntityException({
+            code: 'OFFER_NOT_AVAILABLE',
+            message: "Cette offre n'est plus disponible.",
+          });
+        }
+        selectedOffer = found;
+      } else {
+        const requestedPlan = (planInput ?? 'SINGLE').toUpperCase();
+        if (requestedPlan !== 'SINGLE' && requestedPlan !== 'DUO') {
+          throw new BadRequestException({ code: 'INVALID_PLAN', message: 'Forfait inconnu : SINGLE ou DUO.' });
+        }
+        const targetCode = requestedPlan === 'DUO' ? 'duo' : 'solo';
+        const byCode = await this.prisma.sprintOffer.findFirst({
+          where: { sprintId, code: targetCode, isActive: true },
+        });
+        if (byCode) {
+          selectedOffer = byCode;
+        } else if (requestedPlan === 'SINGLE') {
+          selectedOffer = await this.prisma.sprintOffer.findFirst({
+            where: { sprintId, isActive: true },
+            orderBy: { sortOrder: 'asc' },
+          });
+        }
+      }
     }
-    const { partnerFirstName, partnerLastName, partnerPhone } =
-      validateDuoPartner(plan, partnerInput);
-    const total =
-      plan === 'DUO' ? (sprintDuo.duoPriceXof as number) : sprint.priceXof;
-    const seatsNeeded = plan === 'DUO' ? 2 : 1;
+
+    let plan: 'SINGLE' | 'DUO';
+    let total: number;
+    let seatsNeeded: number;
+    let offerLabel: string;
+    let partnerFirstName: string | null = null;
+    let partnerLastName: string | null = null;
+    let partnerPhone: string | null = null;
+
+    if (selectedOffer) {
+      seatsNeeded = selectedOffer.seatsCount;
+      total = selectedOffer.priceXof;
+      offerLabel = selectedOffer.label;
+      plan = seatsNeeded === 2 ? 'DUO' : 'SINGLE';
+      if (seatsNeeded >= 2) {
+        const p = validateDuoPartner('DUO', partnerInput);
+        partnerFirstName = p.partnerFirstName;
+        partnerLastName = p.partnerLastName;
+        partnerPhone = p.partnerPhone;
+      }
+    } else {
+      const legacyPlan = (planInput ?? 'SINGLE').toUpperCase();
+      if (legacyPlan !== 'SINGLE' && legacyPlan !== 'DUO') {
+        throw new BadRequestException({ code: 'INVALID_PLAN', message: 'Forfait inconnu : SINGLE ou DUO.' });
+      }
+      const sprintDuo = sprint as typeof sprint & { duoPriceXof?: number | null };
+      if (legacyPlan === 'DUO' && sprintDuo.duoPriceXof == null) {
+        throw new UnprocessableEntityException({ code: 'DUO_NOT_AVAILABLE', message: 'Le forfait duo est indisponible pour ce Sprint.' });
+      }
+      const p = validateDuoPartner(legacyPlan, partnerInput);
+      partnerFirstName = p.partnerFirstName;
+      partnerLastName = p.partnerLastName;
+      partnerPhone = p.partnerPhone;
+      plan = legacyPlan;
+      total =
+        plan === 'DUO' ? (sprintDuo.duoPriceXof as number) : sprint.priceXof;
+      seatsNeeded = plan === 'DUO' ? 2 : 1;
+      offerLabel = plan === 'DUO' ? 'Duo' : 'Solo';
+    }
     const n = normalizeStudentInput(studentInput);
 
     try {
@@ -85,10 +166,16 @@ export class EnrollmentsService {
         if (sprint.capacity != null) {
           const rows = await tx.enrollment.findMany({
             where: { sprintId, status: { in: ['CONFIRMED', 'COMPLETED'] } },
-            select: { plan: true },
+            select: { plan: true, seatsCount: true },
           });
           const used = rows.reduce(
-            (s, r) => s + ((r as { plan?: string }).plan === 'DUO' ? 2 : 1),
+            (s, r) =>
+              s +
+              (typeof (r as { seatsCount?: number }).seatsCount === 'number'
+                ? (r as { seatsCount: number }).seatsCount
+                : (r as { plan?: string }).plan === 'DUO'
+                  ? 2
+                  : 1),
             0,
           );
           if (used + seatsNeeded > sprint.capacity) {
@@ -120,15 +207,19 @@ export class EnrollmentsService {
           data: {
             studentId: student.id,
             sprintId,
+            ...(selectedOffer ? { offerId: selectedOffer.id } : {}),
+            offerLabel,
+            seatsCount: seatsNeeded,
             totalAmountXof: total,
             plan,
-            partnerFirstName: plan === 'DUO' ? partnerFirstName : null,
-            partnerLastName: plan === 'DUO' ? partnerLastName : null,
-            partnerPhone: plan === 'DUO' ? partnerPhone : null,
+            partnerFirstName: seatsNeeded >= 2 ? partnerFirstName : null,
+            partnerLastName: seatsNeeded >= 2 ? partnerLastName : null,
+            partnerPhone: seatsNeeded >= 2 ? partnerPhone : null,
             status: 'PENDING',
             trackingTokenHash: hashTrackingToken(trackingToken),
+            ...(createdById ? { createdById } : {}),
           },
-          include: { student: true, sprint: true },
+          include: { student: true, sprint: true, offer: true },
         });
         return { enrollment, trackingToken };
       });
@@ -175,6 +266,14 @@ export class EnrollmentsService {
       },
       include: {
         sprint: { select: PARTICIPANT_SPRINT_SELECT },
+        offer: {
+          select: {
+            id: true,
+            label: true,
+            minimumPaymentXof: true,
+            seatsCount: true,
+          },
+        },
         payments: {
           orderBy: { createdAt: 'desc' },
           select: PARTICIPANT_PAYMENTS_SELECT,
@@ -268,6 +367,14 @@ export class EnrollmentsService {
       where: { id },
       include: {
         sprint: { select: PARTICIPANT_SPRINT_SELECT },
+        offer: {
+          select: {
+            id: true,
+            label: true,
+            minimumPaymentXof: true,
+            seatsCount: true,
+          },
+        },
         payments: {
           orderBy: { createdAt: 'desc' },
           select: PARTICIPANT_PAYMENTS_SELECT,

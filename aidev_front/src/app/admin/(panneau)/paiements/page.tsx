@@ -3,20 +3,27 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import {
+  deviseSite,
   exigeSession,
+  moiSession,
   paiements,
   sessionPerdue,
   sprints,
   traduitAdmin,
 } from "@/lib/admin/api";
+import { FormulaireDevise } from "@/components/admin/FormulaireDevise";
 import {
   date,
   montant,
   nomEtudiant,
+  LIBELLE_CANAL_PAIEMENT,
   LIBELLE_PAIEMENT,
+  LIBELLE_VALIDATION_PAIEMENT,
+  type CanalPaiement,
   type Paiement,
   type StatutPaiement,
 } from "@/lib/admin/types";
+import { ActionsValidationPaiement } from "@/components/admin/ActionsValidationPaiement";
 import {
   Alerte,
   Cellule,
@@ -80,9 +87,12 @@ function premier(valeur: string | string[] | undefined): string | undefined {
 
 async function Contenu({ searchParams }: Params) {
   await exigeSession();
+  const moi = await moiSession().catch(() => null);
+  if (moi?.role === "AGENT") redirect("/admin/guichet");
 
   const params = await searchParams;
   const statut = premier(params.statut);
+  const validationStatus = premier(params.validationStatus);
   const reference = premier(params.reference);
   const brutSprintId = premier(params.sprintId);
   const sprintId = brutSprintId ? Number(brutSprintId) : undefined;
@@ -94,10 +104,20 @@ async function Contenu({ searchParams }: Params) {
 
   let liste;
   let listeSprints;
+  let deviseInfo;
+  let aValiderInfo;
   try {
-    [liste, listeSprints] = await Promise.all([
-      paiements({ page, statut, reference, sprintId: sprintIdValide }),
+    [liste, listeSprints, deviseInfo, aValiderInfo] = await Promise.all([
+      paiements({
+        page,
+        statut,
+        validationStatus,
+        reference,
+        sprintId: sprintIdValide,
+      }),
       sprints({ limit: 100 }),
+      deviseSite(),
+      paiements({ page: 1, limit: 1, validationStatus: "PENDING_ADMIN" }),
     ]);
   } catch (cause) {
     if (sessionPerdue(cause)) redirect("/admin/connexion?expiree=1");
@@ -108,6 +128,9 @@ async function Contenu({ searchParams }: Params) {
     );
   }
 
+  const devise = deviseInfo.currencyLabel ?? "FCFA";
+  const codeDevise = deviseInfo.currencyCode ?? "XOF";
+
   const optionsSprints = (listeSprints?.items ?? []).filter(
     (sp) => sp.status === "ACTIVE" || (sp.enrolledCount ?? 0) > 0,
   );
@@ -115,16 +138,39 @@ async function Contenu({ searchParams }: Params) {
   return (
     <>
       <div className="mt-[clamp(1.25rem,3svh,2rem)]">
-        <Filtres
-          action="/admin/paiements"
-          statuts={STATUTS}
-          statutActuel={statut}
-          sprints={optionsSprints}
-          sprintActuel={sprintIdValide ? String(sprintIdValide) : undefined}
-          nomRecherche="reference"
-          valeurRecherche={reference}
-          placeholder="Référence Paystack"
-        />
+        <FormulaireDevise deviseActuelle={devise} codeActuel={codeDevise} />
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex-1">
+          <Filtres
+            action="/admin/paiements"
+            statuts={STATUTS}
+            statutActuel={statut}
+            sprints={optionsSprints}
+            sprintActuel={sprintIdValide ? String(sprintIdValide) : undefined}
+            nomRecherche="reference"
+            valeurRecherche={reference}
+            placeholder="Référence Paystack / MoMo"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href={
+              validationStatus === "PENDING_ADMIN"
+                ? "/admin/paiements"
+                : "/admin/paiements?validationStatus=PENDING_ADMIN"
+            }
+            className={`rounded-pill border px-3.5 py-2 font-mono text-small transition-colors ${
+              validationStatus === "PENDING_ADMIN"
+                ? "border-accent/60 bg-accent/15 font-semibold text-accent"
+                : "border-fg/15 bg-surface text-fg/75 hover:border-fg/35 hover:text-fg"
+            }`}
+          >
+            À valider ({aValiderInfo?.total ?? 0})
+          </Link>
+        </div>
       </div>
 
       <section className="mt-[clamp(1.25rem,3svh,2rem)] rounded-card border border-fg/15 bg-surface">
@@ -134,45 +180,93 @@ async function Contenu({ searchParams }: Params) {
               entetes={[
                 "Référence",
                 "Montant",
+                "Canal / Agent",
                 "Statut",
                 "Participant",
                 "Payé le",
                 "",
               ]}
             >
-              {liste.items.map((p: Paiement) => (
-                <Ligne key={p.id}>
-                  <Cellule mono>
-                    <span className="select-all">{p.reference}</span>
-                  </Cellule>
-                  <Cellule mono>{montant(p.amountXof)}</Cellule>
-                  <Cellule>
-                    <PastillePaiement statut={p.status} />
-                  </Cellule>
-                  <Cellule sourd>
-                    {p.enrollment ? (
-                      <Link
-                        href={`/admin/inscriptions/${p.enrollment.id}`}
-                        className="text-fg/85 underline decoration-fg/25 underline-offset-4"
-                      >
-                        {nomEtudiant(p.enrollment.student)}
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </Cellule>
-                  <Cellule mono sourd>
-                    {date(p.paidAt)}
-                  </Cellule>
-                  <Cellule>
-                    {/* Seul un paiement non abouti mérite qu'on redemande :
-                        relancer un SUCCESS ne change rien. */}
-                    {p.status === "PENDING" ? (
-                      <BoutonReverifier id={p.id} />
-                    ) : null}
-                  </Cellule>
-                </Ligne>
-              ))}
+              {liste.items.map((p: Paiement) => {
+                const canalLabel = p.channel
+                  ? LIBELLE_CANAL_PAIEMENT[p.channel as CanalPaiement] ??
+                    p.channel
+                  : "Paystack en ligne";
+                return (
+                  <Ligne key={p.id}>
+                    <Cellule mono>
+                      <span className="select-all font-semibold text-fg">
+                        {p.receiptReference ?? p.reference}
+                      </span>
+                      {p.receiptReference ? (
+                        <div className="mt-0.5 select-all text-[0.72rem] text-fg/50">
+                          {p.reference}
+                        </div>
+                      ) : null}
+                      {p.externalReference ? (
+                        <div className="mt-0.5 text-[0.75rem] text-fg/55">
+                          Réf. MoMo : {p.externalReference}
+                        </div>
+                      ) : null}
+                    </Cellule>
+                    <Cellule mono>{montant(p.amountXof, devise)}</Cellule>
+                    <Cellule sourd>
+                      <div className="text-fg/85">{canalLabel}</div>
+                      {p.collectedBy ? (
+                        <div className="mt-0.5 font-mono text-[0.75rem] text-fg/55">
+                          Agent : {p.collectedBy.name}
+                        </div>
+                      ) : null}
+                    </Cellule>
+                    <Cellule>
+                      <div className="flex flex-col items-start gap-1">
+                        <PastillePaiement statut={p.status} />
+                        {p.validationStatus &&
+                        p.validationStatus !== "NOT_REQUIRED" ? (
+                          <span className="font-mono text-[0.72rem] text-fg/60">
+                            {
+                              LIBELLE_VALIDATION_PAIEMENT[
+                                p.validationStatus
+                              ]
+                            }
+                            {p.validatedBy
+                              ? ` · ${p.validatedBy.name}`
+                              : ""}
+                          </span>
+                        ) : null}
+                        {p.rejectionReason ? (
+                          <span className="text-[0.72rem] text-red-400">
+                            {p.rejectionReason}
+                          </span>
+                        ) : null}
+                      </div>
+                    </Cellule>
+                    <Cellule sourd>
+                      {p.enrollment ? (
+                        <Link
+                          href={`/admin/inscriptions/${p.enrollment.id}`}
+                          className="text-fg/85 underline decoration-fg/25 underline-offset-4"
+                        >
+                          {nomEtudiant(p.enrollment.student)}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </Cellule>
+                    <Cellule mono sourd>
+                      {date(p.paidAt)}
+                    </Cellule>
+                    <Cellule>
+                      {p.status === "PENDING" &&
+                      p.validationStatus === "PENDING_ADMIN" ? (
+                        <ActionsValidationPaiement id={p.id} />
+                      ) : p.status === "PENDING" ? (
+                        <BoutonReverifier id={p.id} />
+                      ) : null}
+                    </Cellule>
+                  </Ligne>
+                );
+              })}
             </Tableau>
 
             <Pagination
@@ -182,6 +276,7 @@ async function Contenu({ searchParams }: Params) {
               total={liste.total}
               parametres={{
                 statut,
+                validationStatus,
                 reference,
                 sprintId: sprintIdValide ? String(sprintIdValide) : undefined,
               }}

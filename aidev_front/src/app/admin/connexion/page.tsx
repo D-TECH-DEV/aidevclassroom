@@ -22,8 +22,7 @@ export default function PageConnexion() {
         </h1>
 
         <p className="mt-3 max-w-[38ch] text-body text-fg/60">
-          Réservé aux comptes <span className="font-mono">ADMIN</span> de
-          l&apos;API. Les identifiants sont ceux du back-office de Youssouf.
+          Accès réservé aux administrateurs de la plateforme AIDevClassroom.
         </p>
 
         <div className="mt-[clamp(1.5rem,4svh,2.5rem)]">

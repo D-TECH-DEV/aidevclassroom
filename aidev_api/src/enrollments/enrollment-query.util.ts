@@ -29,6 +29,9 @@ export const PARTICIPANT_PAYMENTS_SELECT = {
 export const ADMIN_ENROLLMENT_INCLUDE = {
   student: true,
   sprint: { select: PARTICIPANT_SPRINT_SELECT },
+  offer: {
+    select: { id: true, label: true, minimumPaymentXof: true, seatsCount: true },
+  },
   payments: { orderBy: { createdAt: 'desc' as const } },
 } as const;
 

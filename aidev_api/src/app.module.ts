@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminsModule } from './admins/admins.module';
+import { AgentDeskModule } from './agent-desk/agent-desk.module';
 import { AuthModule } from './auth/auth.module';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
@@ -24,6 +25,7 @@ import { StudentsModule } from './students/students.module';
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 120 }]),
     AuthModule,
     AdminsModule,
+    AgentDeskModule,
     SprintsModule,
     SiteContentModule,
     StudentsModule,

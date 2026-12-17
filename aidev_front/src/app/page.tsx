@@ -15,7 +15,11 @@ import { ModaleReprendrePaiement } from "@/components/paiement/ModaleReprendrePa
 import { CtaFinal } from "@/components/sections/CtaFinal";
 import { recupereContenuSite } from "@/lib/contenu";
 import { A_DETERMINER, recupereSprints } from "@/lib/edition";
-import { construitJsonLdAccueil, MOTS_CLES_SEO } from "@/lib/seo";
+import {
+  construitJsonLdAccueil,
+  MOTS_CLES_SEO,
+  normaliseMetaDescription,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -31,13 +35,11 @@ export async function generateMetadata(): Promise<Metadata> {
     edition.ville && edition.ville !== A_DETERMINER
       ? edition.ville
       : "Yamoussoukro";
-  const titre = `${edition.nom} à ${ville} — Formation Développement Web & IA`;
-  const description =
-    edition.description ??
-    `Sprint intensif en présentiel à ${ville} (Côte d'Ivoire) pour concevoir, coder un vrai produit web avec l'IA, le sécuriser et le déployer en ligne.`;
+  const titre = `AIDevClassroom | Formation Développement Web & IA à ${ville} (${edition.nom})`;
+  const description = normaliseMetaDescription(edition.description, ville);
 
   return {
-    title: titre,
+    title: { absolute: titre },
     description,
     keywords: [
       ...MOTS_CLES_SEO,
@@ -85,6 +87,7 @@ export default async function Page() {
       editions={sprints.filter((sprint) => sprint.statut === "ACTIVE")}
       whatsappAffiche={contenu.whatsappDisplay}
       whatsappLien={contenu.whatsappHref}
+      devise={contenu.currencyLabel}
     >
       <script
         type="application/ld+json"
@@ -102,11 +105,12 @@ export default async function Page() {
           <Hero edition={edition} />
           <Probleme />
           <Methode />
-          <Parcours sprints={sprints} />
+          <Parcours sprints={sprints} devise={contenu.currencyLabel} />
           <Session
             edition={edition}
             whatsappAffiche={contenu.whatsappDisplay}
             whatsappLien={contenu.whatsappHref}
+            devise={contenu.currencyLabel}
           />
           <Formateurs formateurs={contenu.trainers} />
           <Faq questions={contenu.faqs} />

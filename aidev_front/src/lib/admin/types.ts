@@ -17,6 +17,21 @@ export type StatutInscription =
 /** `PaymentStatus` côté Prisma. */
 export type StatutPaiement = "PENDING" | "SUCCESS" | "FAILED" | "ABANDONED";
 
+/** `PaymentChannel` côté Prisma. */
+export type CanalPaiement =
+  | "PAYSTACK_ONLINE"
+  | "CASH"
+  | "MOBILE_MONEY_AGENT"
+  | "PAYSTACK_STUDENT"
+  | "PAYSTACK_AGENT_PERSONAL";
+
+/** `PaymentValidationStatus` côté Prisma. */
+export type StatutValidationPaiement =
+  | "NOT_REQUIRED"
+  | "PENDING_ADMIN"
+  | "APPROVED"
+  | "REJECTED";
+
 /**
  * Les transitions que l'API accepte. Proposer un bouton qui mène à un
  * `400 INVALID_ENROLLMENT_TRANSITION` serait une promesse en l'air : on
@@ -46,6 +61,18 @@ export const TRANSITIONS_SPRINT: Record<StatutSprint, StatutSprint[]> = {
   COMPLETED: ["DRAFT", "ACTIVE", "INACTIVE"],
 };
 
+export type OffreSprint = {
+  id?: number;
+  code?: string;
+  label: string;
+  description?: string | null;
+  seatsCount: number;
+  priceXof: number;
+  minimumPaymentXof: number;
+  isActive?: boolean;
+  sortOrder?: number;
+};
+
 export type Sprint = {
   id: number;
   name: string;
@@ -55,6 +82,7 @@ export type Sprint = {
   minimumPaymentXof: number;
   duoPriceXof?: number | null;
   duoMinimumPaymentXof?: number | null;
+  offers?: OffreSprint[];
   startAt: string;
   endAt: string;
   capacity?: number | null;
@@ -96,16 +124,35 @@ export type ContenuSiteAdmin = {
   whatsappDisplay: string;
   whatsappHref: string;
   contactEmail?: string | null;
+  currencyLabel?: string;
+  currencyCode?: string;
   trainers: FormateurAdmin[];
   faqs: QuestionFaqAdmin[];
+};
+
+export type StatsCollecteAgent = {
+  pendingCount: number;
+  pendingAmountXof: number;
+  approvedAmountXof: number;
+  totalCollectedXof: number;
 };
 
 export type Administrateur = {
   id: number;
   name: string;
   email: string;
-  role: string;
+  role: "ADMIN" | "AGENT" | string;
   isActive: boolean;
+  allSprintsAccess?: boolean;
+  canCreateEnrollments?: boolean;
+  canSearchEnrollments?: boolean;
+  canViewSprintEnrollments?: boolean;
+  canCollectCash?: boolean;
+  canCollectMobileMoney?: boolean;
+  canCollectPaystack?: boolean;
+  allowedSprintIds?: number[];
+  sprints?: { id: number; name: string }[];
+  collectionStats?: StatsCollecteAgent;
 };
 
 export type Connexion = {
@@ -133,7 +180,16 @@ export type Paiement = {
   amountXof: number;
   currency?: string;
   reference: string;
+  receiptReference?: string;
   status: StatutPaiement;
+  channel?: CanalPaiement;
+  validationStatus?: StatutValidationPaiement;
+  externalReference?: string | null;
+  collectionNote?: string | null;
+  rejectionReason?: string | null;
+  collectedBy?: { id: number; name: string; email?: string } | null;
+  validatedBy?: { id: number; name: string; email?: string } | null;
+  validatedAt?: string | null;
   authorizationUrl?: string | null;
   paidAt?: string | null;
   createdAt?: string;
@@ -188,6 +244,24 @@ export const LIBELLE_PAIEMENT: Record<StatutPaiement, string> = {
   ABANDONED: "Abandonné",
 };
 
+export const LIBELLE_CANAL_PAIEMENT: Record<CanalPaiement, string> = {
+  PAYSTACK_ONLINE: "Paystack en ligne",
+  CASH: "Espèces",
+  MOBILE_MONEY_AGENT: "MoMo (compte agent)",
+  PAYSTACK_STUDENT: "Paystack (adhérent)",
+  PAYSTACK_AGENT_PERSONAL: "Paystack (compte agent)",
+};
+
+export const LIBELLE_VALIDATION_PAIEMENT: Record<
+  StatutValidationPaiement,
+  string
+> = {
+  NOT_REQUIRED: "Automatique",
+  PENDING_ADMIN: "À valider",
+  APPROVED: "Validé",
+  REJECTED: "Rejeté",
+};
+
 export const LIBELLE_SPRINT: Record<StatutSprint, string> = {
   DRAFT: "Brouillon",
   ACTIVE: "Lancé",
@@ -199,9 +273,12 @@ export const LIBELLE_SPRINT: Record<StatutSprint, string> = {
  * Le montant tel qu'on l'écrit partout : espace insécable fine entre les
  * milliers, et jamais de centimes — le XOF n'en a pas.
  */
-export function montant(xof: number | undefined | null): string {
+export function montant(
+  xof: number | undefined | null,
+  devise = "FCFA",
+): string {
   if (typeof xof !== "number" || !Number.isFinite(xof)) return "—";
-  return `${xof.toLocaleString("fr-FR")} FCFA`;
+  return `${xof.toLocaleString("fr-FR")} ${devise}`;
 }
 
 /** Une date lisible, ou un tiret. Jamais une date inventée. */

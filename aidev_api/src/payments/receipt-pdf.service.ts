@@ -17,6 +17,7 @@ export interface ReceiptPdfData {
   enrollmentId: number;
   reference: string;
   channel?: string | null;
+  currencyLabel?: string;
   paidAt: Date;
   studentName: string;
   studentEmail: string;
@@ -171,7 +172,9 @@ export class ReceiptPdfService {
         .font('Helvetica-Bold')
         .fontSize(22)
         .fillColor('#0F172A')
-        .text(formatXof(data.amountXof), 60, y + 31, { width: contentW - 170 });
+        .text(formatXof(data.amountXof, data.currencyLabel), 60, y + 31, {
+          width: contentW - 170,
+        });
       doc
         .font('Helvetica')
         .fontSize(9)
@@ -220,10 +223,10 @@ export class ReceiptPdfService {
         ['Téléphone', data.studentPhone],
         ['Formation', data.sprintName],
         ['Forfait', data.plan === 'DUO' ? 'Duo (2 places)' : 'Solo (1 place)'],
-        ['Montant de ce versement', formatXof(data.amountXof)],
-        ['Total versé à ce jour', formatXof(data.totalPaidXof)],
-        ['Montant total de la session', formatXof(data.totalAmountXof)],
-        ['Reste à régler', formatXof(data.remainingAmountXof)],
+        ['Montant de ce versement', formatXof(data.amountXof, data.currencyLabel)],
+        ['Total versé à ce jour', formatXof(data.totalPaidXof, data.currencyLabel)],
+        ['Montant total de la session', formatXof(data.totalAmountXof, data.currencyLabel)],
+        ['Reste à régler', formatXof(data.remainingAmountXof, data.currencyLabel)],
       ];
 
       lignes.forEach(([label, valeur], idx) => {

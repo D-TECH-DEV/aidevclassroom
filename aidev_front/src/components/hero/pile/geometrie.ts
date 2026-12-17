@@ -29,9 +29,9 @@ export function cadre(nombre: number) {
   return { largeur: LARGEUR_VUE, hauteur };
 }
 
-/** Hauteur de la plaque `i` dans la scène — la première étape est en bas. */
+/** Hauteur de la plaque `i` dans la scène — la première étape est en haut. */
 export function etage(i: number, nombre: number) {
-  return (i - (nombre - 1) / 2) * PAS;
+  return ((nombre - 1) / 2 - i) * PAS;
 }
 
 /** Position verticale de la plaque `i`, en % depuis le haut du cadre. */

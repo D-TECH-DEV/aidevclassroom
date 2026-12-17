@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  UpdateCurrencyDto,
   UpdateFaqItemDto,
   UpdateSiteContentDto,
   UpdateTrainerItemDto,
@@ -38,6 +39,8 @@ export type SiteContentPayload = {
 const DEFAULT_WHATSAPP_DISPLAY = '07 04 92 10 80';
 const DEFAULT_WHATSAPP_HREF = 'https://wa.me/2250704921080';
 const DEFAULT_CONTACT_EMAIL = 'contact@ai-devclassroom.com';
+const DEFAULT_CURRENCY_LABEL = 'FCFA';
+const DEFAULT_CURRENCY_CODE = 'XOF';
 
 @Injectable()
 export class SiteContentService {
@@ -109,6 +112,20 @@ export class SiteContentService {
         this.normalizeOptional(settings?.contactEmail) ?? DEFAULT_CONTACT_EMAIL,
       trainers: trainers.map((row) => this.mapTrainer(row)),
       faqs: faqs.map((row) => this.mapFaq(row)),
+    };
+  }
+
+  async getCurrency(): Promise<{
+    currencyLabel: string;
+    currencyCode: string;
+  }> {
+    const settings = await this.prisma.siteSetting.findUnique({
+      where: { id: 1 },
+    });
+    return {
+      currencyLabel: settings?.currencyLabel?.trim() || DEFAULT_CURRENCY_LABEL,
+      currencyCode:
+        settings?.currencyCode?.trim().toUpperCase() || DEFAULT_CURRENCY_CODE,
     };
   }
 
@@ -197,5 +214,28 @@ export class SiteContentService {
     });
 
     return this.getPublicContent();
+  }
+
+  async updateCurrency(dto: UpdateCurrencyDto): Promise<{
+    currencyLabel: string;
+    currencyCode: string;
+  }> {
+    const currencyLabel = dto.currencyLabel.trim() || DEFAULT_CURRENCY_LABEL;
+    const currencyCode = (
+      dto.currencyCode?.trim() || DEFAULT_CURRENCY_CODE
+    ).toUpperCase();
+    await this.prisma.siteSetting.upsert({
+      where: { id: 1 },
+      update: { currencyLabel, currencyCode },
+      create: {
+        id: 1,
+        whatsappDisplay: DEFAULT_WHATSAPP_DISPLAY,
+        whatsappHref: DEFAULT_WHATSAPP_HREF,
+        contactEmail: DEFAULT_CONTACT_EMAIL,
+        currencyLabel,
+        currencyCode,
+      },
+    });
+    return { currencyLabel, currencyCode };
   }
 }

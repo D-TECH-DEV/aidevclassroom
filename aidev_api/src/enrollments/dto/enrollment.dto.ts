@@ -21,6 +21,11 @@ export class CreateEnrollmentDto {
   sprintId!: number;
 
   @IsOptional()
+  @IsInt()
+  @IsPositive()
+  offerId?: number;
+
+  @IsOptional()
   @IsEnum(EnrollmentPlan)
   plan?: EnrollmentPlan;
 
